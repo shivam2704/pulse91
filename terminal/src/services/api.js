@@ -14,7 +14,7 @@ function getCookie(name) {
   return match ? decodeURIComponent(match[2]) : null;
 }
 
-function setCookie(name, value, maxAgeSeconds = 3600) { // 1 Hour TTL
+function setCookie(name, value, maxAgeSeconds = 1800) { // 30 Min TTL
   if (typeof document === 'undefined') return;
   document.cookie = `${name}=${encodeURIComponent(value)}; max-age=${maxAgeSeconds}; path=/; SameSite=Lax`;
 }
@@ -23,7 +23,7 @@ export function getOrCreateGuestId() {
   let gid = getCookie('pulse91_guest_id');
   if (!gid) {
     gid = 'GUEST_' + Math.random().toString(36).substring(2, 10).toUpperCase();
-    setCookie('pulse91_guest_id', gid, 3600); // 1 hour auto-expire
+    setCookie('pulse91_guest_id', gid, 1800); // 30 minutes auto-expire
   }
   return gid;
 }

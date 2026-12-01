@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen } from 'lucide-react';
+import { api } from '../services/api';
+import { formatINR } from '../utils/formatters';
 
 export default function PortfolioPositionsPanel({
   demat,
@@ -15,6 +17,29 @@ export default function PortfolioPositionsPanel({
 }) {
   const [exitTarget, setExitTarget] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
+
+  // Settled Order & Trade History from Supabase
+  const [historyOrders, setHistoryOrders] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
+  const [historyFilter, setHistoryFilter] = useState('ALL'); // 'ALL' | 'BUY' | 'SELL'
+
+  const fetchOrderHistory = async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const data = await api.trade.getHistory();
+      setHistoryOrders(data?.orders || []);
+    } catch (err) {
+      setHistoryError(err?.message || 'Failed to load trade history.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOrderHistory();
+  }, [demat?.account_id, demat?.available_cash, demat?.holdings_count]);
 
   const filterByQuery = (item) => {
     if (!searchQuery?.trim()) return true;
@@ -430,7 +455,177 @@ export default function PortfolioPositionsPanel({
         )}
       </div>
 
-      {/* 3. Real-Time Deal Execution & WhatsApp Notification Logs */}
+      {/* 3. Order & Settled Trade History (Persisted in Supabase) */}
+      <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-[#1b2336] mb-4 gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-emerald-400" />
+              <span>Order & Settled Trade History</span>
+              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25">
+                {historyOrders.length} Orders
+              </span>
+            </h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Complete audit ledger of executed Buy & Settled Sell orders synced with Supabase.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold">
+              {[
+                { key: 'ALL', label: 'All' },
+                { key: 'BUY', label: 'Buys' },
+                { key: 'SELL', label: 'Settled Sells' }
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setHistoryFilter(tab.key)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    historyFilter === tab.key
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={fetchOrderHistory}
+              disabled={historyLoading}
+              className="flex items-center gap-1.5 text-xs bg-[#151c2b] hover:bg-[#1a2336] text-gray-300 border border-[#222b40] px-2.5 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50 cursor-pointer"
+              title="Refresh Trade History"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin text-emerald-400' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {historyError ? (
+          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-mono flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{historyError}</span>
+          </div>
+        ) : historyLoading && historyOrders.length === 0 ? (
+          <div className="py-8 flex items-center justify-center gap-2 text-gray-400 font-mono text-xs">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+            <span>Loading order history...</span>
+          </div>
+        ) : (() => {
+          const filteredOrders = historyOrders
+            .filter(filterByQuery)
+            .filter((o) => historyFilter === 'ALL' || String(o.side).toUpperCase() === historyFilter);
+
+          if (filteredOrders.length === 0) {
+            return (
+              <div className="py-8 text-center text-gray-500 font-mono text-xs">
+                {historyFilter === 'SELL'
+                  ? 'No settled sell trades yet. When you sell/exit a holding, settled trades appear here.'
+                  : 'No executed orders recorded for this account yet.'}
+              </div>
+            );
+          }
+
+          return (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#1b2336] text-gray-400 font-semibold uppercase tracking-wider text-[11px]">
+                    <th className="py-2.5 px-3">Date / Time</th>
+                    <th className="py-2.5 px-3">Ticker</th>
+                    <th className="py-2.5 px-3">Side</th>
+                    <th className="py-2.5 px-3">Product</th>
+                    <th className="py-2.5 px-3 text-right">Qty</th>
+                    <th className="py-2.5 px-3 text-right">Fill Price</th>
+                    <th className="py-2.5 px-3 text-right">Total Value</th>
+                    <th className="py-2.5 px-3 text-right">Target / SL</th>
+                    <th className="py-2.5 px-3 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#161d2d]">
+                  {filteredOrders.map((ord) => {
+                    const isBuy = String(ord.side).toUpperCase() === 'BUY';
+                    const totalVal = Number(ord.price || 0) * Number(ord.quantity || 0);
+                    const timeStr = ord.created_at
+                      ? new Date(ord.created_at).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })
+                      : ord.timestamp || '—';
+
+                    return (
+                      <tr
+                        key={ord.order_id || ord.id}
+                        className="hover:bg-[#131926] transition-colors cursor-pointer"
+                        onClick={() => onSelectStock?.(ord.symbol)}
+                      >
+                        <td className="py-3 px-3 font-mono text-[11px] text-gray-400 whitespace-nowrap">
+                          {timeStr}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-mono font-bold text-white flex items-center gap-1.5">
+                            <span>{ord.symbol}</span>
+                            <ArrowUpRight className="w-3 h-3 text-gray-500" />
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                              isBuy
+                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                : 'bg-red-500/15 text-red-400 border border-red-500/30'
+                            }`}
+                          >
+                            {isBuy ? 'BUY' : 'SELL (SETTLED)'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-gray-300">{ord.product || 'CNC'}</td>
+                        <td className="py-3 px-3 font-mono text-right text-gray-200">{ord.quantity}</td>
+                        <td className="py-3 px-3 font-mono text-right text-white font-semibold">
+                          {formatINR(ord.price)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right text-gray-200">
+                          {formatINR(totalVal)}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-right text-[11px] whitespace-nowrap">
+                          {ord.target_price || ord.sl_price ? (
+                            <span>
+                              <span className="text-emerald-400">
+                                {ord.target_price ? formatINR(ord.target_price) : '—'}
+                              </span>
+                              <span className="text-gray-600"> / </span>
+                              <span className="text-red-400">
+                                {ord.sl_price ? formatINR(ord.sl_price) : '—'}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="text-gray-500">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#151c2b] text-gray-300 border border-[#222b40] whitespace-nowrap">
+                            {ord.status === 'AMO_EXECUTED' ? 'AMO Filled' : ord.status || 'Executed'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* 4. Real-Time Auto-Trader Execution Logs (Only shown when Auto-Trader has events) */}
+      {logs.length > 0 && (
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
         <div className="flex items-center justify-between pb-3 border-b border-[#1b2336] mb-3">
           <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
@@ -488,8 +683,9 @@ export default function PortfolioPositionsPanel({
           </div>
         )}
       </div>
+      )}
 
-      {/* 4. Sleek Institutional Exit / Square-Off Confirmation Modal */}
+      {/* 5. Sleek Institutional Exit / Square-Off Confirmation Modal */}
       {exitTarget && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-md shadow-2xl p-6">

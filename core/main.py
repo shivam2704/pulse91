@@ -71,7 +71,7 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
         response.set_cookie(
             key="pulse91_guest_id",
             value=guest_id,
-            max_age=3600,
+            max_age=1800,
             path="/",
             samesite="lax",
             httponly=False

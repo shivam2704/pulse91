@@ -25,6 +25,28 @@ export const supabase = isSupabaseConfigured
 // Cache token in memory for high-performance API calls
 let cachedSession = null;
 
+export const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000; // 1 Hour auto-logout
+const LAST_ACTIVITY_KEY = 'pulse91_last_activity';
+
+export function touchActivity() {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+  }
+}
+
+export function isSessionExpiredByInactivity() {
+  if (typeof window === 'undefined') return false;
+  const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+  if (!last) return false;
+  return Date.now() - last > INACTIVITY_TIMEOUT_MS;
+}
+
+export function clearActivity() {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(LAST_ACTIVITY_KEY);
+  }
+}
+
 export async function getSession() {
   if (!supabase) return null;
   if (cachedSession) return cachedSession;
@@ -48,6 +70,7 @@ export async function signInWithEmail(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error;
   cachedSession = data.session;
+  touchActivity();
   return data;
 }
 
@@ -56,6 +79,7 @@ export async function signUpWithEmail(email, password) {
   const { data, error } = await supabase.auth.signUp({ email, password });
   if (error) throw error;
   cachedSession = data.session;
+  touchActivity();
   return data;
 }
 
@@ -139,6 +163,7 @@ export async function signInWithGoogle() {
 export async function signOut() {
   if (!supabase) return;
   cachedSession = null;
+  clearActivity();
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 }

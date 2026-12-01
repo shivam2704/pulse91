@@ -12,7 +12,13 @@ import ConnectBrokerModal from './components/ConnectBrokerModal';
 import NiftyIndexChartModal from './components/NiftyIndexChartModal';
 import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
 import AuthModal from './components/AuthModal';
-import { getCurrentUser, onAuthStateChange } from './services/supabaseAuth';
+import {
+  getCurrentUser,
+  onAuthStateChange,
+  signOut,
+  touchActivity,
+  isSessionExpiredByInactivity
+} from './services/supabaseAuth';
 import { api } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
 import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2 } from 'lucide-react';
@@ -66,13 +72,65 @@ export default function App() {
       return;
     }
 
-    getCurrentUser().then(setCurrentUser).catch(() => {});
+    getCurrentUser()
+      .then(async (user) => {
+        if (user && isSessionExpiredByInactivity()) {
+          await signOut().catch(() => {});
+          setCurrentUser(null);
+          setOrderToast({
+            type: 'EXIT',
+            message: 'Session expired after 1 hour of inactivity. Please sign in again.'
+          });
+          setTimeout(() => setOrderToast(null), 6000);
+        } else {
+          if (user) touchActivity();
+          setCurrentUser(user);
+        }
+      })
+      .catch(() => {});
     const authSub = onAuthStateChange((_event, session) => {
+      if (session?.user) touchActivity();
       setCurrentUser(session?.user || null);
       fetchDemat();
     });
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
+
+  // 1-Hour Inactivity Auto-Logout Watcher for Authenticated Users
+  useEffect(() => {
+    if (!currentUser) return;
+
+    let lastWrite = 0;
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastWrite > 15000) {
+        lastWrite = now;
+        touchActivity();
+      }
+    };
+
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, handleActivity, { passive: true }));
+
+    const interval = setInterval(async () => {
+      if (isSessionExpiredByInactivity()) {
+        await signOut().catch(() => {});
+        setCurrentUser(null);
+        fetchDemat();
+        fetchAutotraderStatus();
+        setOrderToast({
+          type: 'EXIT',
+          message: 'Session expired after 1 hour of inactivity. Please sign in again.'
+        });
+        setTimeout(() => setOrderToast(null), 6000);
+      }
+    }, 30000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, handleActivity));
+      clearInterval(interval);
+    };
+  }, [currentUser]);
 
   // Sync WhatsApp config on mount
   useEffect(() => {
