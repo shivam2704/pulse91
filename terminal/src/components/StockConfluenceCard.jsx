@@ -1,7 +1,8 @@
-import React from 'react';
-import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock } from 'lucide-react';
 import StockCandleChart from './StockCandleChart';
 import StockOrderBookPanel from './StockOrderBookPanel';
+import { api } from '../services/api';
 import { formatINR, formatBuyZone, formatHorizon } from '../utils/formatters';
 
 export default function StockConfluenceCard({
@@ -19,6 +20,29 @@ export default function StockConfluenceCard({
 
   const { symbol, company_name, sector, ltp, confluence_score, verdict, horizon_name, conviction_rate, trade_plan, pillars, minervini_vcp, trend_template, canslim, stockbee } = stockData;
   const isStrong = verdict === 'STRONG BUY';
+
+  const [aiThesis, setAiThesis] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState(null);
+  const [showOrderBook, setShowOrderBook] = useState(false); // Collapsed by default
+
+  const fetchAiThesis = async (refresh = false) => {
+    if (!symbol) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await api.scan.explainStock(symbol, refresh);
+      setAiThesis(res);
+    } catch (err) {
+      setAiError(err?.message || 'Failed to generate AI quant thesis.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAiThesis(false);
+  }, [symbol]);
 
   return (
     <div className="bg-[#0c101a] border border-[#1d263a] rounded-xl p-5 mb-6 shadow-2xl">
@@ -63,42 +87,37 @@ export default function StockConfluenceCard({
         </div>
 
         {/* Score & Verdict Header & Close */}
-        <div className="flex items-center gap-4">
-          <div className="text-right">
+        <div className="flex items-center gap-4 shrink-0 self-end sm:self-center">
+          <div className="text-right pr-4 border-r border-[#1b2336]">
             <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">5-Pillar Score</div>
-            <div className="flex items-center gap-1 justify-end font-mono">
-              <span className="text-2xl font-bold text-white">{confluence_score}</span>
+            <div className="flex items-baseline gap-1 justify-end font-mono mt-0.5">
+              <span className="text-2xl font-bold text-white leading-none">{confluence_score}</span>
               <span className="text-xs text-gray-500">/100</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-medium">{conviction_rate}</span>
+            <span className="text-[10px] text-emerald-400 font-medium block mt-0.5 whitespace-nowrap">{conviction_rate}</span>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <span className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider text-center ${
+          <div className="flex flex-col gap-1.5 min-w-[136px]">
+            <span className={`w-full px-3 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-center whitespace-nowrap ${
               isStrong ? 'badge-strong-buy' : 'badge-momentum-buy'
             }`}>
               {verdict}
             </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => onExecuteOrder(stockData)}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm"
-              >
-                1-Click Buy
-              </button>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-gray-400 bg-[#141b2a] border border-[#20293d] px-2 py-1 rounded font-mono">
-                📱 Auto WhatsApp on Fill
-              </span>
-            </div>
+            <button
+              onClick={() => onExecuteOrder(stockData)}
+              className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm text-center whitespace-nowrap cursor-pointer"
+            >
+              1-Click Buy
+            </button>
           </div>
 
           {onClose && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-[#161d2d] hover:bg-[#222d42] text-gray-400 hover:text-white transition-colors ml-2"
+              className="p-2 rounded-lg bg-[#161d2d] hover:bg-[#222d42] text-gray-400 hover:text-white transition-colors cursor-pointer self-start sm:self-center"
               title="Close Deep-Dive"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -130,9 +149,78 @@ export default function StockConfluenceCard({
         </div>
       </div>
 
-      {/* TradingView Lightweight Candlestick Chart + Orders & Depth Side Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
-        <div className="lg:col-span-2">
+      {/* AI Quant Thesis: Buy vs Wait against Confluence Score */}
+      <div className="bg-[#0f1524] border border-emerald-500/25 rounded-lg p-3.5 mt-3 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1b2438]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-bold text-white">AI Quant Thesis — Buy vs Wait</span>
+            {aiThesis?.action_verdict && (
+              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                aiThesis.action_verdict.includes('BUY')
+                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                  : aiThesis.action_verdict.includes('WATCH')
+                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                  : 'bg-red-500/15 text-red-400 border border-red-500/30'
+              }`}>
+                {aiThesis.action_verdict}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono text-gray-400 bg-[#141b2c] border border-[#222c42] px-2 py-0.5 rounded" title="Your Demat cash, holdings, and orders are never shared with AI">
+              <Lock className="w-2.5 h-2.5 text-emerald-400" />
+              Public Telemetry Only
+            </span>
+            <button
+              type="button"
+              onClick={() => fetchAiThesis(true)}
+              disabled={aiLoading}
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-[#151e30] hover:bg-[#1b273d] text-gray-300 border border-[#23304a] transition-colors cursor-pointer disabled:opacity-50"
+              title="Regenerate AI Quant Thesis"
+            >
+              <RefreshCw className={`w-3 h-3 ${aiLoading ? 'animate-spin text-emerald-400' : ''}`} />
+              <span>{aiLoading ? 'Analyzing...' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
+
+        {aiLoading && !aiThesis ? (
+          <div className="py-3 flex items-center gap-2 text-gray-400 font-mono text-[11px]">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+            <span>Evaluating {symbol} against 5-pillar confluence score...</span>
+          </div>
+        ) : aiError ? (
+          <div className="pt-2 text-red-400 font-mono text-[11px]">{aiError}</div>
+        ) : aiThesis ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2.5 text-[11px] leading-relaxed">
+            <div className="bg-[#0b101b] border border-[#192236] rounded-md p-2.5">
+              <span className="text-emerald-400 font-semibold block mb-0.5">Bullish Edge</span>
+              <p className="text-gray-300">{aiThesis.bullish_edge}</p>
+            </div>
+            <div className="bg-[#0b101b] border border-[#192236] rounded-md p-2.5">
+              <span className="text-red-400 font-semibold block mb-0.5">Key Risk</span>
+              <p className="text-gray-300">{aiThesis.key_risk}</p>
+            </div>
+            <div className="bg-[#0b101b] border border-[#192236] rounded-md p-2.5">
+              <span className="text-cyan-400 font-semibold block mb-0.5">Confluence Verdict</span>
+              <p className="text-gray-200">{aiThesis.confluence_takeaway}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {aiThesis && (
+          <div className="mt-2 pt-1.5 border-t border-[#182134] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-gray-500">
+            <span>Engine: {aiThesis.provider} {aiThesis.cached ? '• Cached (15m)' : ''}</span>
+            <span>Analytical summary only — not SEBI investment advice. User Demat funds never shared.</span>
+          </div>
+        )}
+      </div>
+
+      {/* TradingView Lightweight Candlestick Chart + Collapsible Orders & Depth Side Panel */}
+      <div className={showOrderBook ? 'grid grid-cols-1 lg:grid-cols-3 gap-3 items-start' : 'w-full'}>
+        <div className={showOrderBook ? 'lg:col-span-2' : 'w-full'}>
           <StockCandleChart
             symbol={symbol}
             ltp={ltp}
@@ -142,16 +230,20 @@ export default function StockConfluenceCard({
               stop_loss_price: trade_plan?.stop_loss_price
             }}
             vcpData={minervini_vcp}
+            showOrderBook={showOrderBook}
+            onToggleOrderBook={() => setShowOrderBook((prev) => !prev)}
           />
         </div>
-        <div className="lg:col-span-1">
-          <StockOrderBookPanel
-            symbol={symbol}
-            ltp={ltp}
-            dematMode={dematMode}
-            onExecuteOrder={() => onExecuteOrder && onExecuteOrder(stockData)}
-          />
-        </div>
+        {showOrderBook && (
+          <div className="lg:col-span-1">
+            <StockOrderBookPanel
+              symbol={symbol}
+              ltp={ltp}
+              dematMode={dematMode}
+              onExecuteOrder={() => onExecuteOrder && onExecuteOrder(stockData)}
+            />
+          </div>
+        )}
       </div>
 
       {/* 5-Pillar Scorecard Grid */}

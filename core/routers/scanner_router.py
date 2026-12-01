@@ -172,3 +172,19 @@ def get_stock_candles(symbol: str, timeframe: str = "D", count: Optional[int] = 
         raise HTTPException(status_code=404, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.get("/explain/{symbol}")
+def explain_stock_confluence(symbol: str, refresh: bool = False):
+    """
+    Generates an AI Buy-vs-Wait Quant Thesis strictly from public 5-pillar telemetry.
+    Never accesses or sends user Demat funds, holdings, or orders.
+    """
+    try:
+        from ..services import llm_service
+        evaluation = confluence_engine.evaluate_stock(symbol)
+        explanation = llm_service.explain_stock_setup(evaluation, force_refresh=refresh)
+        return {"success": True, **explanation}
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"AI analysis failed: {str(e)}")

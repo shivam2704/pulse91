@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts';
-import { BarChart2, RefreshCw, Eye, EyeOff, RotateCcw } from 'lucide-react';
+import { BarChart2, RefreshCw, Eye, EyeOff, RotateCcw, BookOpen } from 'lucide-react';
 
-export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData }) {
+export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, showOrderBook, onToggleOrderBook }) {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
   const candleSeriesRef = useRef(null);
@@ -117,25 +117,28 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData }) {
       });
       volumeSeriesRef.current = volumeSeries;
 
-      // Moving Average Series (Institutional Multi-Timeframe Alignment)
+      // Moving Average Series (Clean curves without cluttering right price axis)
       const ma20Series = chart.addSeries(LineSeries, {
         color: '#f59e0b',
         lineWidth: 1.5,
-        title: '20-SMA'
+        lastValueVisible: false,
+        priceLineVisible: false
       });
       ma20SeriesRef.current = ma20Series;
 
       const ma50Series = chart.addSeries(LineSeries, {
         color: '#38bdf8',
         lineWidth: 1.5,
-        title: '50-SMA'
+        lastValueVisible: false,
+        priceLineVisible: false
       });
       ma50SeriesRef.current = ma50Series;
 
       const ma200Series = chart.addSeries(LineSeries, {
         color: '#a855f7',
         lineWidth: 1.5,
-        title: '200-SMA'
+        lastValueVisible: false,
+        priceLineVisible: false
       });
       ma200SeriesRef.current = ma200Series;
 
@@ -370,23 +373,38 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData }) {
 
   return (
     <div className="bg-[#090d16] border border-[#1b2336] rounded-xl p-4 my-3">
-      {/* Top Bar with Timeframe & Clean Overlay Switch */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-[#161f30]">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <BarChart2 className="w-4 h-4 text-emerald-400" />
+      {/* Top Bar: Row 1 (Title + OHLCV), Row 2 (Timeframe + Controls) */}
+      <div className="flex flex-col gap-2.5 pb-3 border-b border-[#161f30]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <BarChart2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="text-xs font-bold text-white tracking-wider uppercase">
-              {symbol} Candlestick & Volume
+              {symbol} Price & Volume
             </span>
           </div>
 
+          {/* OHLCV Readout - Always visible, never clipped */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-gray-400">
+            <div>O: <span className="text-white">{displayO != null ? `₹${Number(displayO).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
+            <div>H: <span className="text-emerald-400">{displayH != null ? `₹${Number(displayH).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
+            <div>L: <span className="text-red-400">{displayL != null ? `₹${Number(displayL).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
+            <div>C: <span className="text-white font-bold">{displayC != null ? `₹${Number(displayC).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
+            {displayV != null && (
+              <div>
+                Vol: <span className="text-cyan-300 font-semibold">{displayV >= 100000 ? `${(displayV / 100000).toFixed(2)}L` : displayV.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           {/* Timeframe Selector */}
           <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5">
             {['1m', '3m', '5m', '15m', '1H', 'D', 'W'].map((tf) => (
               <button
                 key={tf}
                 onClick={() => setTimeframe(tf)}
-                className={`px-2 py-0.5 text-[11px] font-mono rounded font-semibold transition-all ${
+                className={`px-2 py-0.5 text-[11px] font-mono rounded font-semibold transition-all cursor-pointer ${
                   timeframe === tf
                     ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                     : 'text-gray-400 hover:text-gray-200'
@@ -401,7 +419,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData }) {
           {(tradePlan?.target_1 || tradePlan?.target_2 || tradePlan?.stop_loss_price || vcpData?.pivot_buy_point) && (
             <button
               onClick={() => setShowOverlays(!showOverlays)}
-              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 showOverlays
                   ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
                   : 'bg-[#141a29] border-[#222b40] text-gray-500'
@@ -416,24 +434,28 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData }) {
           {/* Reset Zoom Button */}
           <button
             onClick={handleResetZoom}
-            className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-[#141a29] hover:bg-[#1e273d] border border-[#222b40] text-gray-400 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold bg-[#141a29] hover:bg-[#1e273d] border border-[#222b40] text-gray-400 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
             title="Reset chart zoom to fit all candles"
           >
             <RotateCcw className="w-3 h-3 text-gray-400" />
             <span>Reset Zoom</span>
           </button>
-        </div>
 
-        {/* OHLC Readout */}
-        <div className="flex items-center gap-3 font-mono text-xs text-gray-400">
-          <div>O: <span className="text-white">{displayO != null ? `₹${Number(displayO).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
-          <div>H: <span className="text-emerald-400">{displayH != null ? `₹${Number(displayH).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
-          <div>L: <span className="text-red-400">{displayL != null ? `₹${Number(displayL).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
-          <div>C: <span className="text-white font-bold">{displayC != null ? `₹${Number(displayC).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</span></div>
-          {displayV && (
-            <div className="hidden md:block">
-              Vol: <span className="text-gray-300">{(displayV / 100000).toFixed(1)}L</span>
-            </div>
+          {/* Collapsible Orders & Market Depth Toggle */}
+          {onToggleOrderBook && (
+            <button
+              type="button"
+              onClick={onToggleOrderBook}
+              className={`ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                showOrderBook
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-[#141a29] hover:bg-[#1e273d] border-[#222b40] text-gray-300 hover:text-white'
+              }`}
+              title="Expand or collapse Orders & Market Depth panel"
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>{showOrderBook ? 'Hide Orders & Depth' : 'Orders & Depth'}</span>
+            </button>
           )}
         </div>
       </div>
