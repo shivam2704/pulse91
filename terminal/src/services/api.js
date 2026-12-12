@@ -62,6 +62,7 @@ export const api = {
     },
     getStockDeepDive: (symbol) => request(`/api/v1/scan/stock/${symbol}`),
     explainStock: (symbol, refresh = false) => request(`/api/v1/scan/explain/${symbol}${refresh ? '?refresh=true' : ''}`),
+    getMarketBrief: (refresh = false) => request(`/api/v1/scan/market-brief${refresh ? '?refresh=true' : ''}`),
     getCandles: (symbol, timeframe = 'D', count = null) => {
       const q = count ? `&count=${count}` : '';
       return request(`/api/v1/scan/candles/${symbol}?timeframe=${timeframe}${q}`);

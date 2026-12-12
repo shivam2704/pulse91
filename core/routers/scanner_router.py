@@ -188,3 +188,20 @@ def explain_stock_confluence(symbol: str, refresh: bool = False):
         raise HTTPException(status_code=404, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"AI analysis failed: {str(e)}")
+
+@router.get("/market-brief")
+def get_ai_market_brief(refresh: bool = False):
+    """
+    Generates a daily cached Dalal Street AI Market Pulse brief from public NIFTY regime,
+    FII/DII institutional flows, and Monday Top 15 sector leadership.
+    """
+    try:
+        from ..services import llm_service
+        regime = market_data_engine.get_market_regime()
+        monday_data = index_scanner_engine.run_monday_8am_scan(force_refresh=False)
+        top_sectors = monday_data.get("top_outperforming_sectors", [])
+        top_picks = monday_data.get("picks", [])
+        brief = llm_service.generate_market_brief(regime, top_sectors, top_picks, force_refresh=refresh)
+        return {"success": True, **brief}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Market brief failed: {str(e)}")

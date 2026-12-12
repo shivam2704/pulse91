@@ -69,12 +69,12 @@ Pulse91 is an institutional-grade quant trading terminal engineered specifically
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python3 -m uvicorn pulse91.core.main:app --host 0.0.0.0 --port 8000
+python3 -m uvicorn core.main:app --host 0.0.0.0 --port 8000
 ```
 
 ### 2. Trading Terminal (UI)
 ```bash
-cd pulse91/terminal
+cd terminal
 npm install
 npm run build # or npm run dev
 ```

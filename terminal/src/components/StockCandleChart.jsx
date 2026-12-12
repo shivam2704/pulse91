@@ -10,19 +10,25 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
   const ma20SeriesRef = useRef(null);
   const ma50SeriesRef = useRef(null);
   const ma200SeriesRef = useRef(null);
+  const vwapSeriesRef = useRef(null);
+  const rsiSeriesRef = useRef(null);
   const priceLinesRef = useRef([]);
   const initialFitDoneRef = useRef(false);
+  const overlayLevelsRef = useRef({ pivotBuy: null, target1: null, stopLoss: null, showOverlays: true });
 
   const [candles, setCandles] = useState([]);
   const [timeframe, setTimeframe] = useState('D');
   const [loading, setLoading] = useState(false);
   const [hoverData, setHoverData] = useState(null);
   const [showOverlays, setShowOverlays] = useState(true);
+  const [showVwap, setShowVwap] = useState(false);
+  const [showRsi, setShowRsi] = useState(false);
 
   // 1. Fetch candle data whenever symbol or timeframe changes (loads full 1-year history: 250 daily bars)
   useEffect(() => {
     if (!symbol) return;
     initialFitDoneRef.current = false; // Reset fit lock on symbol or timeframe switch
+    setCandles([]); // Clear stale candles so initial fit waits for the new symbol/timeframe data
     let isMounted = true;
     setLoading(true);
 
@@ -76,7 +82,8 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
         timeScale: {
           borderColor: '#1e293b',
           timeVisible: true,
-          secondsVisible: false
+          secondsVisible: false,
+          rightOffset: 10
         },
         rightPriceScale: {
           borderColor: '#1e293b',
@@ -99,7 +106,21 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
         borderUpColor: '#10b981',
         borderDownColor: '#ef4444',
         wickUpColor: '#10b981',
-        wickDownColor: '#ef4444'
+        wickDownColor: '#ef4444',
+        autoscaleInfoProvider: (original) => {
+          const res = original();
+          const { pivotBuy, target1, stopLoss, showOverlays: overlaysOn } = overlayLevelsRef.current;
+          if (!res || !res.priceRange || !overlaysOn) return res;
+          const levels = [pivotBuy, target1, stopLoss].filter((v) => typeof v === 'number' && Number.isFinite(v));
+          if (levels.length === 0) return res;
+          return {
+            ...res,
+            priceRange: {
+              minValue: Math.min(res.priceRange.minValue, ...levels),
+              maxValue: Math.max(res.priceRange.maxValue, ...levels)
+            }
+          };
+        }
       });
       candleSeriesRef.current = candleSeries;
 
@@ -141,6 +162,32 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
         priceLineVisible: false
       });
       ma200SeriesRef.current = ma200Series;
+
+      // Optional VWAP Series (Pink curve on price scale)
+      const vwapSeries = chart.addSeries(LineSeries, {
+        color: '#ec4899',
+        lineWidth: 1.5,
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+      vwapSeriesRef.current = vwapSeries;
+
+      // Optional RSI (14) Oscillator pinned cleanly to bottom 18% subpanel
+      const rsiSeries = chart.addSeries(LineSeries, {
+        color: '#818cf8',
+        lineWidth: 1.5,
+        priceScaleId: 'rsi_scale',
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+      chart.priceScale('rsi_scale').applyOptions({
+        visible: false,
+        scaleMargins: {
+          top: 0.82,
+          bottom: 0.02
+        }
+      });
+      rsiSeriesRef.current = rsiSeries;
 
       // Crosshair Hover Listener
       chart.subscribeCrosshairMove((param) => {
@@ -262,18 +309,84 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
       }
     }
 
-    // Set initial visible range to the latest ~75 bars so the immediate pivot is crisp and detailed,
-    // while providing full 1-year (250 bars) historical scrollback!
+    // Set initial visible range to the latest ~80 bars + 8-bar right buffer so the immediate pivot is crisp and detailed,
+    // while providing full historical scrollback!
     if (chartRef.current && !initialFitDoneRef.current && formattedCandles.length > 0) {
       const total = formattedCandles.length;
-      const visibleCount = Math.min(75, total);
+      const visibleCount = Math.min(80, total);
       chartRef.current.timeScale().setVisibleLogicalRange({
-        from: total - visibleCount,
-        to: total
+        from: Math.max(0, total - visibleCount),
+        to: total + 8
       });
       initialFitDoneRef.current = true;
     }
   }, [candles]);
+
+  // 3b. Optional VWAP & RSI (14) computation
+  useEffect(() => {
+    if (!candles || candles.length === 0) return;
+    const sorted = [...candles].sort((a, b) => a.time - b.time);
+
+    if (vwapSeriesRef.current) {
+      if (!showVwap) {
+        vwapSeriesRef.current.setData([]);
+      } else {
+        let cumPV = 0;
+        let cumVol = 0;
+        let lastDayKey = '';
+        const isIntraday = ['1m', '3m', '5m', '15m', '1H'].includes(timeframe);
+        const vwapData = [];
+        for (const c of sorted) {
+          if (isIntraday) {
+            const d = new Date(c.time * 1000);
+            const dayKey = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+            if (dayKey !== lastDayKey) {
+              cumPV = 0;
+              cumVol = 0;
+              lastDayKey = dayKey;
+            }
+          }
+          const tp = (c.high + c.low + c.close) / 3;
+          const vol = c.volume || 1;
+          cumPV += tp * vol;
+          cumVol += vol;
+          vwapData.push({ time: c.time, value: Number((cumPV / Math.max(1, cumVol)).toFixed(2)) });
+        }
+        vwapSeriesRef.current.setData(vwapData);
+      }
+    }
+
+    if (rsiSeriesRef.current) {
+      if (!showRsi || sorted.length < 15) {
+        rsiSeriesRef.current.setData([]);
+      } else {
+        const period = 14;
+        const rsiData = [];
+        let gainSum = 0;
+        let lossSum = 0;
+        for (let i = 1; i <= period; i++) {
+          const diff = sorted[i].close - sorted[i - 1].close;
+          if (diff >= 0) gainSum += diff;
+          else lossSum += Math.abs(diff);
+        }
+        let avgGain = gainSum / period;
+        let avgLoss = lossSum / period;
+        const firstRs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+        rsiData.push({ time: sorted[period].time, value: Number((100 - 100 / (1 + firstRs)).toFixed(2)) });
+
+        for (let i = period + 1; i < sorted.length; i++) {
+          const diff = sorted[i].close - sorted[i - 1].close;
+          const gain = diff > 0 ? diff : 0;
+          const loss = diff < 0 ? Math.abs(diff) : 0;
+          avgGain = (avgGain * (period - 1) + gain) / period;
+          avgLoss = (avgLoss * (period - 1) + loss) / period;
+          const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+          rsiData.push({ time: sorted[i].time, value: Number((100 - 100 / (1 + rs)).toFixed(2)) });
+        }
+        rsiSeriesRef.current.setData(rsiData);
+      }
+    }
+  }, [candles, showVwap, showRsi, timeframe]);
 
   // 4. Update Price Lines (Pivot, T1, SL) dynamically with explicit % badges
   const pivotBuy = vcpData?.pivot_buy_point;
@@ -282,6 +395,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
   const stopLoss = tradePlan?.stop_loss_price;
 
   useEffect(() => {
+    overlayLevelsRef.current = { pivotBuy, target1, stopLoss, showOverlays };
     if (!candleSeriesRef.current) return;
     const series = candleSeriesRef.current;
 
@@ -299,67 +413,53 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
 
     // Pivot Line
     if (pivotBuy) {
-      const pct = basePrice ? (((pivotBuy - basePrice) / basePrice) * 100).toFixed(1) : null;
-      const pctLabel = pct !== null ? ` (${Number(pct) >= 0 ? '+' : ''}${pct}%)` : '';
       const line = series.createPriceLine({
         price: pivotBuy,
         color: '#06b6d4',
         lineWidth: 1.5,
         lineStyle: 2,
         axisLabelVisible: true,
-        title: `PIVOT${pctLabel}`
+        title: 'PIVOT'
       });
       priceLinesRef.current.push(line);
     }
 
     // Target 1 Line
     if (target1) {
-      const pct = basePrice ? (((target1 - basePrice) / basePrice) * 100).toFixed(1) : null;
-      const pctLabel = pct !== null ? ` (+${Math.abs(Number(pct))}%)` : '';
       const line = series.createPriceLine({
         price: target1,
         color: '#10b981',
         lineWidth: 1,
         lineStyle: 1,
         axisLabelVisible: true,
-        title: `T1${pctLabel}`
-      });
-      priceLinesRef.current.push(line);
-    }
-
-    // Target 2 Line
-    if (target2) {
-      const pct = basePrice ? (((target2 - basePrice) / basePrice) * 100).toFixed(1) : null;
-      const pctLabel = pct !== null ? ` (+${Math.abs(Number(pct))}%)` : '';
-      const line = series.createPriceLine({
-        price: target2,
-        color: '#34d399',
-        lineWidth: 1,
-        lineStyle: 1,
-        axisLabelVisible: true,
-        title: `T2${pctLabel}`
+        title: 'T1'
       });
       priceLinesRef.current.push(line);
     }
 
     // Stop Loss Line
     if (stopLoss) {
-      const pct = basePrice ? (((stopLoss - basePrice) / basePrice) * 100).toFixed(1) : null;
-      const pctLabel = pct !== null ? ` (-${Math.abs(Number(pct))}%)` : '';
       const line = series.createPriceLine({
         price: stopLoss,
         color: '#ef4444',
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
-        title: `SL${pctLabel}`
+        title: 'SL'
       });
       priceLinesRef.current.push(line);
     }
-  }, [showOverlays, pivotBuy, target1, target2, stopLoss, ltp, candles]);
+  }, [showOverlays, pivotBuy, target1, stopLoss, ltp, candles]);
 
   const handleResetZoom = () => {
-    if (chartRef.current) {
+    if (chartRef.current && candles.length > 0) {
+      const total = candles.length;
+      const visibleCount = Math.min(80, total);
+      chartRef.current.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, total - visibleCount),
+        to: total + 8
+      });
+    } else if (chartRef.current) {
       chartRef.current.timeScale().fitContent();
     }
   };
@@ -431,6 +531,32 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
             </button>
           )}
 
+          {/* Optional VWAP & RSI (14) Toggles */}
+          <button
+            type="button"
+            onClick={() => setShowVwap((v) => !v)}
+            className={`px-2 py-1 rounded text-[10px] font-mono font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              showVwap
+                ? 'bg-pink-500/15 border-pink-500/40 text-pink-300'
+                : 'bg-[#141a29] hover:bg-[#1e273d] border-[#222b40] text-gray-400 hover:text-white'
+            }`}
+            title="Toggle Institutional VWAP line"
+          >
+            VWAP
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRsi((r) => !r)}
+            className={`px-2 py-1 rounded text-[10px] font-mono font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              showRsi
+                ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300'
+                : 'bg-[#141a29] hover:bg-[#1e273d] border-[#222b40] text-gray-400 hover:text-white'
+            }`}
+            title="Toggle RSI (14) oscillator"
+          >
+            RSI (14)
+          </button>
+
           {/* Reset Zoom Button */}
           <button
             onClick={handleResetZoom}
@@ -496,6 +622,16 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
           <span className="flex items-center gap-1">
             <span className="w-2 h-0.5 bg-[#f43f5e] border-t border-dashed border-[#f43f5e]"></span> Stop Loss
           </span>
+          {showVwap && (
+            <span className="flex items-center gap-1 text-pink-300">
+              <span className="w-2 h-0.5 bg-[#ec4899] rounded"></span> VWAP
+            </span>
+          )}
+          {showRsi && (
+            <span className="flex items-center gap-1 text-indigo-300">
+              <span className="w-2 h-0.5 bg-[#818cf8] rounded"></span> RSI (14)
+            </span>
+          )}
         </div>
         <span className="text-gray-500 font-mono">Volume pinned to subpanel • Zero price collision</span>
       </div>

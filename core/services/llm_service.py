@@ -28,6 +28,7 @@ CACHE_TTL_SECONDS = 900  # 15-minute cache per stock symbol
 class LLMQuantAnalyst:
     def __init__(self):
         self._explain_cache: Dict[str, Dict[str, Any]] = {}
+        self._market_brief_cache: Optional[Dict[str, Any]] = None
 
     def _build_public_telemetry(self, evaluation: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -235,6 +236,131 @@ class LLMQuantAnalyst:
             "privacy_note": "Public quant telemetry only. Your Demat funds & orders are never shared with AI.",
         }
         self._explain_cache[sym] = {"data": payload, "timestamp": now}
+        return payload
+
+    def _run_llm_cascade(self, prompt: str, required_keys: tuple) -> tuple[Optional[Dict[str, str]], str]:
+        """Runs Groq -> OpenRouter -> Gemini cascade and parses JSON with required_keys."""
+        def _parse_generic(raw_text: str) -> Optional[Dict[str, str]]:
+            if not raw_text:
+                return None
+            cleaned = raw_text.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.strip("`")
+                if cleaned.startswith("json"):
+                    cleaned = cleaned[4:].strip()
+            try:
+                parsed = json.loads(cleaned)
+                if all(k in parsed for k in required_keys):
+                    return {k: str(parsed[k])[:320] for k in required_keys}
+            except Exception:
+                pass
+            return None
+
+        groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+        if groq_key:
+            for groq_model in ("qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+                try:
+                    headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
+                    body = {"model": groq_model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 350}
+                    with httpx.Client(timeout=8.0) as client:
+                        resp = client.post("https://api.groq.com/openai/v1/chat/completions", headers=headers, json=body)
+                        resp.raise_for_status()
+                        parsed = _parse_generic(resp.json()["choices"][0]["message"]["content"])
+                        if parsed:
+                            return parsed, f"Groq ({groq_model})"
+                except Exception as e:
+                    logger.warning(f"Groq ({groq_model}) brief fallback: {e}")
+
+        openrouter_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+        if openrouter_key:
+            try:
+                headers = {
+                    "Authorization": f"Bearer {openrouter_key}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://pulse91.app",
+                    "X-Title": "Pulse91",
+                }
+                body = {"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}], "temperature": 0.2, "max_tokens": 350}
+                with httpx.Client(timeout=8.0) as client:
+                    resp = client.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=body)
+                    resp.raise_for_status()
+                    parsed = _parse_generic(resp.json()["choices"][0]["message"]["content"])
+                    if parsed:
+                        return parsed, "OpenRouter (Llama 3.3 70B Free)"
+            except Exception as e:
+                logger.warning(f"OpenRouter brief fallback: {e}")
+
+        gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+        if gemini_key:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": 350}}
+                with httpx.Client(timeout=8.0) as client:
+                    resp = client.post(url, json=body)
+                    resp.raise_for_status()
+                    parsed = _parse_generic(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+                    if parsed:
+                        return parsed, "Gemini 2.0 Flash"
+            except Exception as e:
+                logger.warning(f"Gemini brief fallback: {e}")
+
+        return None, "Quant Engine (Deterministic)"
+
+    def generate_market_brief(self, regime: Dict[str, Any], top_sectors: list, top_picks: list, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Generates a 60-second institutional Dalal Street market brief using ONLY public macro & sector data.
+        Cached for 60 minutes per trading session.
+        """
+        now = time.time()
+        if not force_refresh and self._market_brief_cache:
+            if now - self._market_brief_cache["timestamp"] < 3600:
+                return {**self._market_brief_cache["data"], "cached": True}
+
+        macro = {
+            "nifty_50": regime.get("nifty_ltp"),
+            "nifty_change_pct": regime.get("nifty_change_pct"),
+            "regime_status": regime.get("regime_status"),
+            "adx_14": regime.get("adx_14"),
+            "fii_net_cr": regime.get("fii_cr"),
+            "dii_net_cr": regime.get("dii_cr"),
+            "net_institutional_flow_cr": regime.get("fii_dii_net_flow_cr"),
+            "leading_sectors": top_sectors[:3],
+            "top_quant_leaders": [p.get("symbol") for p in top_picks[:5] if isinstance(p, dict)],
+        }
+
+        prompt = (
+            "You are the Chief Market Strategist for Pulse91 (Dalal Street Quant Terminal). "
+            "Synthesize the public NSE macro & institutional flow telemetry below into a crisp morning/live desk brief.\n\n"
+            f"Macro Telemetry:\n{json.dumps(macro, indent=2)}\n\n"
+            "Respond ONLY with valid JSON (no markdown fences) with these exact 4 keys:\n"
+            '{\n'
+            '  "regime_badge": "BULLISH" or "CAUTIOUS" or "DEFENSIVE",\n'
+            '  "market_tone": "1 concise sentence on NIFTY trend & ADX strength",\n'
+            '  "flow_takeaway": "1 concise sentence on FII vs DII institutional net flows",\n'
+            '  "focus_sectors": "1 concise sentence highlighting leading sectors & top quant leaders"\n'
+            '}'
+        )
+
+        keys = ("regime_badge", "market_tone", "flow_takeaway", "focus_sectors")
+        parsed, provider = self._run_llm_cascade(prompt, keys)
+
+        if not parsed:
+            reg_str = str(macro.get("regime_status") or "NEUTRAL").upper()
+            badge = "BULLISH" if "BULL" in reg_str else ("DEFENSIVE" if "BEAR" in reg_str else "CAUTIOUS")
+            net_flow = macro.get("net_institutional_flow_cr") or 0
+            parsed = {
+                "regime_badge": badge,
+                "market_tone": f"NIFTY 50 trades at {macro.get('nifty_50')} ({macro.get('nifty_change_pct')}%) in a {reg_str.replace('_', ' ').title()} regime (ADX {macro.get('adx_14')}).",
+                "flow_takeaway": f"Combined FII/DII net institutional cash flow stands at ₹{net_flow:+,} Cr.",
+                "focus_sectors": f"Quant leadership is concentrated in {', '.join(macro['leading_sectors']) or 'key Nifty sectors'} led by {', '.join(macro['top_quant_leaders'][:3]) or 'top setups'}.",
+            }
+
+        payload = {
+            **parsed,
+            "provider": provider,
+            "cached": False,
+        }
+        self._market_brief_cache = {"data": payload, "timestamp": now}
         return payload
 
 
