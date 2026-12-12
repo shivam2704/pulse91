@@ -28,8 +28,8 @@ export default function HeaderNavbar({
               </svg>
             </div>
             <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="font-bold text-base text-white tracking-tight">PULSE91</span>
-              <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded bg-[#1e2638] text-gray-400">
+              <span className="font-bold text-sm sm:text-base text-white tracking-tight">PULSE91</span>
+              <span className="hidden sm:inline-block text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded bg-[#1e2638] text-gray-400">
                 Quant
               </span>
             </div>
@@ -168,7 +168,7 @@ export default function HeaderNavbar({
           {/* User Authentication Pill - Anchored with guaranteed right-side padding */}
           <button
             onClick={onOpenAuthModal}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-all whitespace-nowrap shrink-0 ml-1 ${
+            className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border text-xs font-mono transition-all whitespace-nowrap shrink-0 ml-0.5 sm:ml-1 ${
               currentUser
                 ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/50 text-emerald-300 font-semibold shadow-sm'
@@ -179,12 +179,12 @@ export default function HeaderNavbar({
               <>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                 <User className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="max-w-[90px] truncate">{currentUser.email?.split('@')[0]}</span>
+                <span className="hidden sm:inline max-w-[90px] truncate">{currentUser.email?.split('@')[0]}</span>
               </>
             ) : (
               <>
                 <User className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Sign In</span>
+                <span className="hidden sm:inline">Sign In</span>
               </>
             )}
           </button>

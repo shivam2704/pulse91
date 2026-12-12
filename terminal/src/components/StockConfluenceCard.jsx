@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock, ShoppingCart } from 'lucide-react';
 import StockCandleChart from './StockCandleChart';
 import StockOrderBookPanel from './StockOrderBookPanel';
 import { api } from '../services/api';
@@ -45,7 +45,7 @@ export default function StockConfluenceCard({
   }, [symbol]);
 
   return (
-    <div className="bg-[#0c101a] border border-[#1d263a] rounded-xl p-5 mb-6 shadow-2xl">
+    <div className="bg-[#0c101a] border border-[#1d263a] rounded-xl p-3 sm:p-5 mb-6 shadow-2xl">
       {/* Top Banner with Navigation & Close */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#1b2336]">
         <div className="flex items-center gap-3">
@@ -70,8 +70,8 @@ export default function StockConfluenceCard({
             </div>
           )}
 
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono font-bold text-xl text-white">{symbol}</span>
               <span className="text-sm text-gray-400 font-medium">— {company_name}</span>
               <span className="text-xs bg-[#161d2d] text-gray-400 border border-[#222b40] px-2 py-0.5 rounded">
@@ -87,7 +87,7 @@ export default function StockConfluenceCard({
         </div>
 
         {/* Score & Verdict Header & Close */}
-        <div className="flex items-center gap-4 shrink-0 self-end sm:self-center">
+        <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-[#161d2d]">
           <div className="text-right pr-4 border-r border-[#1b2336]">
             <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">5-Pillar Score</div>
             <div className="flex items-baseline gap-1 justify-end font-mono mt-0.5">
@@ -97,17 +97,24 @@ export default function StockConfluenceCard({
             <span className="text-[10px] text-emerald-400 font-medium block mt-0.5 whitespace-nowrap">{conviction_rate}</span>
           </div>
 
-          <div className="flex flex-col gap-1.5 min-w-[136px]">
-            <span className={`w-full px-3 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-center whitespace-nowrap ${
-              isStrong ? 'badge-strong-buy' : 'badge-momentum-buy'
+          <div className="flex flex-col items-end gap-1.5">
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
+              isStrong
+                ? 'badge-strong-buy'
+                : verdict?.includes('MOMENTUM')
+                ? 'badge-momentum-buy'
+                : verdict?.includes('AVOID')
+                ? 'badge-avoid'
+                : 'badge-neutral'
             }`}>
               {verdict}
             </span>
             <button
               onClick={() => onExecuteOrder(stockData)}
-              className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm text-center whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm whitespace-nowrap cursor-pointer"
             >
-              1-Click Buy
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span>1-Click Buy</span>
             </button>
           </div>
 
@@ -258,9 +265,11 @@ export default function StockConfluenceCard({
             <p className="text-emerald-400 font-medium">
               ✓ {pillars?.pillar_1_market_regime?.details?.nifty_trend}
             </p>
-            <p className="text-gray-400">
-              Strength: {pillars?.pillar_1_market_regime?.details?.trend_strength}
-            </p>
+            {pillars?.pillar_1_market_regime?.details?.trend_strength && (
+              <p className="text-gray-400">
+                Strength: {pillars.pillar_1_market_regime.details.trend_strength}
+              </p>
+            )}
           </div>
         </div>
 
@@ -272,7 +281,7 @@ export default function StockConfluenceCard({
           </div>
           <div className="text-[11px] text-gray-300 space-y-1">
             <p className="text-emerald-400 font-medium">
-              ✓ RS: {pillars?.pillar_2_sector_momentum?.details?.relative_strength_vs_nifty}x vs Nifty
+              ✓ RS: {pillars?.pillar_2_sector_momentum?.details?.relative_strength_vs_nifty ?? '—'}x vs Nifty
             </p>
             <p className="text-gray-400 text-[10px]">
               {pillars?.pillar_2_sector_momentum?.details?.quadrant}

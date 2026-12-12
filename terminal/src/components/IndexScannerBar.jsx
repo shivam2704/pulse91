@@ -90,7 +90,7 @@ export default function IndexScannerBar({
     <div className="bg-[#0e131f] border-b border-[#1b2336] px-3 sm:px-6 py-2.5">
       <div className="w-full max-w-[1850px] mx-auto flex flex-col lg:flex-row items-center justify-between gap-3">
         {/* Index Selector Buttons (Clean, hidden native scrollbar, smooth scrolling) */}
-        <div className="w-full lg:w-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+        <div className="w-full lg:flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
           <span className="text-xs text-gray-400 font-semibold uppercase tracking-wider flex items-center gap-1 mr-1 shrink-0">
             <Layers className="w-3.5 h-3.5" /> Index:
           </span>
@@ -113,7 +113,7 @@ export default function IndexScannerBar({
         </div>
 
         {/* Intelligent Autocomplete Search Bar & On-Demand Action */}
-        <div className="w-full lg:w-auto flex items-center gap-2.5">
+        <div className="w-full lg:w-auto shrink-0 flex items-center gap-2.5">
           <div ref={searchContainerRef} className="relative flex-1 sm:w-72">
             <form onSubmit={onSearchSubmit} className="relative">
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -237,10 +237,11 @@ export default function IndexScannerBar({
           <button
             onClick={() => onScanIndex(selectedIndex)}
             disabled={isScanning}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 rounded-lg transition-all shadow-sm disabled:opacity-50 whitespace-nowrap"
+            className="flex items-center gap-1.5 sm:gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-3 sm:px-4 py-2 rounded-lg transition-all shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Play className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
-            <span>{isScanning ? 'Scanning Index...' : 'Scan Index On-Demand'}</span>
+            <span className="sm:hidden">{isScanning ? 'Scanning...' : 'Scan'}</span>
+            <span className="hidden sm:inline">{isScanning ? 'Scanning Index...' : 'Scan Index On-Demand'}</span>
           </button>
         </div>
       </div>

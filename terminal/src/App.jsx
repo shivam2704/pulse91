@@ -499,7 +499,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-gray-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#080b11] text-gray-100 flex flex-col font-sans overflow-x-hidden">
       {/* 1. Header Navbar */}
       <HeaderNavbar
         market={market}
@@ -589,7 +589,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-[1850px] mx-auto p-3 sm:p-5 md:p-6 space-y-6">
+      <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:p-5 md:p-6 space-y-6">
         {/* Collapsible AI Market Pulse Brief (Collapsed by default, zero clutter) */}
         <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl overflow-hidden">
           <button
@@ -670,17 +670,18 @@ export default function App() {
 
         {/* Top Control Bar: Active Tab (Scanner vs Monday Watchlist) */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1b2336] pb-3">
-          <div className="flex items-center gap-2">
+          <div className="w-full lg:w-auto flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
             <button
               onClick={() => setActiveMainTab('MONDAY_WATCHLIST')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 activeMainTab === 'MONDAY_WATCHLIST'
                   ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
                   : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Monday 08:00 AM Watchlist (Top 15)</span>
+              <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="sm:hidden">Monday Top 15</span>
+              <span className="hidden sm:inline">Monday 08:00 AM Watchlist (Top 15)</span>
             </button>
 
             <button
@@ -688,34 +689,36 @@ export default function App() {
                 setActiveMainTab('INDEX_SCAN');
                 if (!indexScanResult) handleScanIndex(selectedIndex);
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 activeMainTab === 'INDEX_SCAN'
                   ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
                   : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
               }`}
             >
-              <Zap className="w-3.5 h-3.5 text-emerald-400" />
-              <span>On-Demand Index Scanner</span>
+              <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="sm:hidden">Index Scanner</span>
+              <span className="hidden sm:inline">On-Demand Index Scanner</span>
               {indexScanResult && (
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-mono">
                   {indexScanResult.index_name}
                 </span>
               )}
-              {isScanningIndex && <RefreshCw className="w-3 h-3 animate-spin text-emerald-400 ml-1" />}
+              {isScanningIndex && <RefreshCw className="w-3 h-3 animate-spin text-emerald-400 ml-1 shrink-0" />}
             </button>
 
             <button
               onClick={() => setActiveMainTab('PORTFOLIO_POSITIONS')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 activeMainTab === 'PORTFOLIO_POSITIONS'
                   ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
                   : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
               }`}
             >
-              <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Positions & Demat ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
+              <Briefcase className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="sm:hidden">Positions ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
+              <span className="hidden sm:inline">Positions & Demat ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
               {autotrader?.is_active && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5" title="Auto-Trader Active"></span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5 shrink-0" title="Auto-Trader Active"></span>
               )}
             </button>
           </div>
