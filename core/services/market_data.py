@@ -482,10 +482,15 @@ class MarketDataEngine:
             nifty_20_ema = latest.get("ma20") or round(nifty_ltp * 0.985, 2)
             nifty_50_ema = latest.get("ma50") or round(nifty_ltp * 0.965, 2)
             nifty_adx = self._calc_nifty_adx(nifty_candles)
+            n_closes = [c["close"] for c in nifty_candles]
+            nifty_ret_63d = round(((n_closes[-1] - n_closes[-63]) / n_closes[-63]) * 100, 2) if len(n_closes) >= 63 and n_closes[-63] > 0 else 0.0
+            nifty_ret_126d = round(((n_closes[-1] - n_closes[-126]) / n_closes[-126]) * 100, 2) if len(n_closes) >= 126 and n_closes[-126] > 0 else 0.0
         else:
             nifty_20_ema = 24724.30
             nifty_50_ema = 23615.99
             nifty_adx = 24.5
+            nifty_ret_63d = 0.0
+            nifty_ret_126d = 0.0
 
         # When market is closed, freeze strictly at official EOD settlement price!
         if market_open:
@@ -509,6 +514,8 @@ class MarketDataEngine:
             "nifty_20_ema": nifty_20_ema,
             "nifty_50_ema": nifty_50_ema,
             "adx_14": nifty_adx,
+            "nifty_ret_63d": nifty_ret_63d,
+            "nifty_ret_126d": nifty_ret_126d,
             "regime_status": regime_status,
             "is_market_bullish": is_bullish,
             "regime_score": regime_score, # 0-20

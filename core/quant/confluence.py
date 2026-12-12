@@ -31,7 +31,9 @@ class ConfluenceEngine:
                 "low_52w": ltp,
                 "pct_from_52w_high": 0.0,
                 "pct_above_52w_low": 0.0,
-                "up_down_vol_ratio": 1.0
+                "up_down_vol_ratio": 1.0,
+                "ret_63d": 0.0,
+                "ret_126d": 0.0
             }
 
         closes = [c["close"] for c in candles]
@@ -91,6 +93,10 @@ class ConfluenceEngine:
         down_vol = sum(vols[i] for i in range(max(1, len(closes) - 20), len(closes)) if closes[i] < closes[i - 1])
         up_down_vol_ratio = round(up_vol / max(1.0, down_vol), 2)
 
+        # Multi-month returns for dynamic Relative Strength vs NIFTY 50
+        ret_63d = round(((closes[-1] - closes[-63]) / closes[-63]) * 100, 2) if len(closes) >= 63 and closes[-63] > 0 else 0.0
+        ret_126d = round(((closes[-1] - closes[-126]) / closes[-126]) * 100, 2) if len(closes) >= 126 and closes[-126] > 0 else ret_63d
+
         return {
             "ma20": round(ma20, 2),
             "ma50": round(ma50, 2),
@@ -102,7 +108,9 @@ class ConfluenceEngine:
             "low_52w": low_52w,
             "pct_from_52w_high": pct_from_high,
             "pct_above_52w_low": pct_above_low,
-            "up_down_vol_ratio": up_down_vol_ratio
+            "up_down_vol_ratio": up_down_vol_ratio,
+            "ret_63d": ret_63d,
+            "ret_126d": ret_126d
         }
 
     def evaluate_stock(self, symbol: str) -> Dict[str, Any]:
@@ -122,8 +130,8 @@ class ConfluenceEngine:
         # Pillar 1: Market Regime Score (Max 20 pts)
         p1_score, p1_details = self._calc_pillar_1_regime(regime, profile, indicators)
 
-        # Pillar 2: Sector Momentum & Relative Strength (Max 20 pts)
-        p2_score, p2_details = self._calc_pillar_2_sector(profile.get("sector", "Diversified"), indicators)
+        # Pillar 2: Relative Strength vs NIFTY 50 (Max 20 pts)
+        p2_score, p2_details = self._calc_pillar_2_sector(profile.get("sector", "Diversified"), indicators, regime)
 
         # Pillar 3: Technical Structure & Price Action (Max 25 pts)
         p3_score, p3_details, tech_mode = self._calc_pillar_3_technical(sym, ltp, profile, indicators)
@@ -141,19 +149,19 @@ class ConfluenceEngine:
         if total_score >= 80.0:
             verdict = "STRONG BUY"
             action_badge = "CONFLUENCE_HIGH"
-            conviction_rate = "84.5% Historical Win-Rate"
+            conviction_rate = "High-Confluence Setup"
         elif total_score >= 65.0:
             verdict = "MOMENTUM BUY"
             action_badge = "CONFLUENCE_MEDIUM"
-            conviction_rate = "72.0% Historical Win-Rate"
+            conviction_rate = "Momentum Setup"
         elif total_score >= 45.0:
             verdict = "NEUTRAL / WATCHLIST"
             action_badge = "CONFLUENCE_NEUTRAL"
-            conviction_rate = "52.0% (Indecisive)"
+            conviction_rate = "Neutral / Watchlist"
         else:
             verdict = "AVOID / BEARISH"
             action_badge = "CONFLUENCE_LOW"
-            conviction_rate = "High Capital Loss Risk"
+            conviction_rate = "Weak / High Risk"
 
         holding_duration, horizon_name = self._determine_holding_duration(total_score, p3_details, p5_details)
 
@@ -298,38 +306,53 @@ class ConfluenceEngine:
         adx_pt = 3.0 if adx >= 20.0 else 1.5
         score += (flow_pt + adx_pt)
         details["macro_liquidity"] = f"FII/DII Net: +₹{net_flow:.0f} Cr | ADX: {adx:.1f}"
+        details["trend_strength"] = f"ADX {adx:.1f} ({'Strong Trend' if adx >= 25.0 else 'Moderate Trend' if adx >= 18.0 else 'Range-Bound'})"
 
         return round(min(20.0, score), 1), details
 
-    def _calc_pillar_2_sector(self, sector: str, indicators: Dict[str, Any]):
-        # Relative Strength assessment
-        leading_sectors = {
-            "Defence & Aerospace": {"rs": 1.45, "status": "OUTPERFORMING", "score": 19.0},
-            "Electronics Manufacturing": {"rs": 1.50, "status": "OUTPERFORMING", "score": 19.0},
-            "Consumer Internet": {"rs": 1.35, "status": "HIGH_BETA_EXPANSION", "score": 17.5},
-            "Retail & Fashion": {"rs": 1.25, "status": "ACCELERATING", "score": 16.5},
-            "Automobile": {"rs": 1.15, "status": "LEADERSHIP_ROTATION", "score": 15.5},
-            "Information Technology": {"rs": 1.05, "status": "SELECTIVE_MOMENTUM", "score": 14.0},
-            "Banking & Financials": {"rs": 0.98, "status": "INLINE_CONSOLIDATION", "score": 13.0},
-            "Pharmaceuticals": {"rs": 0.92, "status": "DEFENSIVE_ACCUMULATION", "score": 12.0},
-            "Energy & Conglomerate": {"rs": 0.88, "status": "RANGE_BOUND", "score": 10.5},
-            "Metals & Mining": {"rs": 0.82, "status": "CYCLICAL_CORRECTION", "score": 9.0},
-            "FMCG": {"rs": 0.72, "status": "DEFENSIVE_LAGGARD", "score": 7.5},
-            "Power & Utilities": {"rs": 0.78, "status": "CAPITAL_CHURN", "score": 8.0}
-        }
-        sec_data = leading_sectors.get(sector, {"rs": 1.00, "status": "BENCHMARK_PARITY", "score": 12.5})
-        
-        # Real technical boost if stock is within 20% of 52-week high
-        bonus = 1.0 if indicators.get("pct_from_52w_high", 30) <= 20 else 0.0
-        final_score = min(20.0, sec_data["score"] + bonus)
+    def _calc_pillar_2_sector(self, sector: str, indicators: Dict[str, Any], regime: Dict[str, Any] = None):
+        """
+        Pillar 2: Dynamic Relative Strength vs NIFTY 50 (Max 20 pts)
+        Computed mathematically from real 3M (63d) and 6M (126d) stock returns vs NIFTY 50.
+        """
+        regime = regime or {}
+        stock_ret_63d = indicators.get("ret_63d", 0.0)
+        stock_ret_126d = indicators.get("ret_126d", stock_ret_63d)
+        nifty_ret_63d = regime.get("nifty_ret_63d", 0.0)
+        nifty_ret_126d = regime.get("nifty_ret_126d", nifty_ret_63d)
+
+        alpha_63d = stock_ret_63d - nifty_ret_63d
+        alpha_126d = stock_ret_126d - nifty_ret_126d
+        weighted_alpha = (0.6 * alpha_63d) + (0.4 * alpha_126d)
+
+        # Price-relative ratio over 3M (e.g. 1.15x = +15% relative outperformance)
+        rs_ratio = round((1.0 + stock_ret_63d / 100.0) / max(0.5, 1.0 + nifty_ret_63d / 100.0), 2)
+
+        # Base score from relative outperformance + proximity to 52-week high
+        base_rs_score = max(2.0, min(18.0, 10.0 + (weighted_alpha * 0.4)))
+        pct_from_high = indicators.get("pct_from_52w_high", 30.0)
+        high_bonus = 2.0 if pct_from_high <= 15.0 else (1.0 if pct_from_high <= 25.0 else 0.0)
+        final_score = round(min(20.0, base_rs_score + high_bonus), 1)
+
+        if weighted_alpha >= 8.0:
+            quadrant = "LEADING_OUTPERFORMER"
+        elif weighted_alpha >= 0.0:
+            quadrant = "BENCHMARK_OUTPERFORMING"
+        elif weighted_alpha >= -8.0:
+            quadrant = "INLINE_CONSOLIDATION"
+        else:
+            quadrant = "LAGGING_UNDERPERFORMER"
 
         details = {
             "sector_name": sector,
-            "relative_strength_ratio": sec_data["rs"],
-            "quadrant": sec_data["status"],
-            "summary": f"{sector} Relative Strength: {sec_data['rs']}x ({sec_data['status']})"
+            "relative_strength_vs_nifty": rs_ratio,
+            "relative_strength_ratio": rs_ratio,
+            "stock_return_3m": stock_ret_63d,
+            "nifty_return_3m": nifty_ret_63d,
+            "quadrant": quadrant,
+            "summary": f"{sector} RS: {rs_ratio}x vs Nifty (3M {stock_ret_63d:+.1f}% vs {nifty_ret_63d:+.1f}%)"
         }
-        return round(final_score, 1), details
+        return final_score, details
 
     def _calc_pillar_3_technical(self, symbol: str, ltp: float, profile: Dict[str, Any], indicators: Dict[str, Any]):
         """
