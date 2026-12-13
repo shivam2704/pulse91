@@ -22,18 +22,26 @@ from .routers.alerts_router import router as alerts_router
 from .services import market_data_engine
 from .brokers import broker_engine, autotrader_engine
 
+_is_prod = os.getenv("ENV", "").lower() == "production"
+
 app = FastAPI(
     title="Pulse91 Dalal Street Quant Terminal",
     description="Institutional-grade stock selection, 5-Pillar Confluence Engine, and Demat Gateway for NSE/BSE",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
 )
 
 # Bandwidth Saver: Automatically compress all JSON payloads > 500 bytes by ~80%
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8000,http://127.0.0.1:5173,http://127.0.0.1:8000")
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins if _is_prod else ["http://localhost:5173", "http://localhost:8000", "http://127.0.0.1:5173", "http://127.0.0.1:8000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

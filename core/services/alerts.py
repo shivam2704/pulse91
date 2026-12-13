@@ -315,6 +315,8 @@ class AlertService:
             "channel": "WhatsApp"
         }
         self.alerts_log.insert(0, log_entry)
+        if len(self.alerts_log) > 100:
+            self.alerts_log = self.alerts_log[:100]
 
         if target_webhook:
             try:

@@ -12,13 +12,33 @@ import asyncio
 from typing import Dict, List, Any, Optional
 from ..services import market_data_engine, whatsapp_alerter, supabase_service
 from ..services.crypto_service import encrypt_broker_credentials, decrypt_broker_credentials
-from .groww import groww_adapter
+from .groww import GrowwTradeApiAdapter
 
 class BrokerEngine:
     def __init__(self):
         self.market_data = market_data_engine
         self.supabase = supabase_service
         self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._adapters: Dict[str, Dict[str, Any]] = {}
+
+    def get_adapter(self, account_id: str, broker_key: str):
+        """Returns an isolated per-account broker adapter instance (zero cross-user leakage)."""
+        key = (broker_key or "").lower()
+        norm = "groww" if "groww" in key else ("dhan" if "dhan" in key else ("zerodha" if ("zerodha" in key or "kite" in key) else "angel"))
+        user_adapters = self._adapters.setdefault(account_id, {})
+        if norm not in user_adapters:
+            if norm == "groww":
+                user_adapters[norm] = GrowwTradeApiAdapter()
+            elif norm == "dhan":
+                from .dhan import DhanAdapter
+                user_adapters[norm] = DhanAdapter()
+            elif norm == "zerodha":
+                from .zerodha import ZerodhaAdapter
+                user_adapters[norm] = ZerodhaAdapter()
+            else:
+                from .angel import AngelAdapter
+                user_adapters[norm] = AngelAdapter()
+        return user_adapters[norm]
 
     def _get_or_create_session(self, account_id: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -68,7 +88,7 @@ class BrokerEngine:
                         enc = self.supabase.get_setting(f"broker_link:{acc_id}")
                         if enc:
                             creds = decrypt_broker_credentials(enc)
-                            if creds and self._hydrate_broker_adapter(creds):
+                            if creds and self._hydrate_broker_adapter(acc_id, creds):
                                 sess["active_mode"] = "LIVE_DEMAT"
                                 sess["broker_name"] = creds.get("broker", "Groww")
                 except Exception as e:
@@ -77,36 +97,37 @@ class BrokerEngine:
             self._sessions[acc_id] = sess
         return self._sessions[acc_id]
 
-    def _hydrate_broker_adapter(self, creds: Dict[str, Any]) -> bool:
-        """Re-hydrates in-memory broker adapter credentials from decrypted DB payload."""
+    def _hydrate_broker_adapter(self, account_id: str, creds: Dict[str, Any]) -> bool:
+        """Re-hydrates isolated per-user broker adapter credentials from decrypted DB payload."""
         b = (creds.get("broker") or "").upper()
         try:
             if b == "GROWW" and creds.get("api_key") and creds.get("api_secret"):
-                groww_adapter.api_key = creds["api_key"]
-                groww_adapter.secret = creds["api_secret"]
-                groww_adapter.access_token = None
-                groww_adapter.client = None
+                adapter = self.get_adapter(account_id, "groww")
+                adapter.api_key = creds["api_key"]
+                adapter.secret = creds["api_secret"]
+                adapter.access_token = None
+                adapter.client = None
                 return True
             if b in ("DHAN", "DHANHQ") and creds.get("client_id") and creds.get("access_token"):
-                from .dhan import dhan_adapter
-                dhan_adapter.client_id = creds["client_id"]
-                dhan_adapter.access_token = creds["access_token"]
-                dhan_adapter.client = None
+                adapter = self.get_adapter(account_id, "dhan")
+                adapter.client_id = creds["client_id"]
+                adapter.access_token = creds["access_token"]
+                adapter.client = None
                 return True
             if b in ("ZERODHA", "KITE") and creds.get("api_key"):
-                from .zerodha import zerodha_adapter
-                zerodha_adapter.api_key = creds["api_key"]
-                zerodha_adapter.api_secret = creds.get("api_secret")
-                zerodha_adapter.access_token = creds.get("access_token")
-                zerodha_adapter.client = None
+                adapter = self.get_adapter(account_id, "zerodha")
+                adapter.api_key = creds["api_key"]
+                adapter.api_secret = creds.get("api_secret")
+                adapter.access_token = creds.get("access_token")
+                adapter.client = None
                 return True
             if b in ("ANGEL", "ANGELONE") and creds.get("api_key") and creds.get("client_id"):
-                from .angel import angel_adapter
-                angel_adapter.api_key = creds["api_key"]
-                angel_adapter.client_code = creds["client_id"]
-                angel_adapter.pin = creds.get("pin")
-                angel_adapter.totp_secret = creds.get("totp_secret")
-                angel_adapter.client = None
+                adapter = self.get_adapter(account_id, "angel")
+                adapter.api_key = creds["api_key"]
+                adapter.client_code = creds["client_id"]
+                adapter.pin = creds.get("pin")
+                adapter.totp_secret = creds.get("totp_secret")
+                adapter.client = None
                 return True
         except Exception:
             pass
@@ -125,7 +146,9 @@ class BrokerEngine:
                 logging.getLogger("pulse91.gateway").warning(f"Failed to persist encrypted broker link: {e}")
 
     def clear_broker_connection(self, account_id: str):
-        """Removes persisted encrypted broker credentials for this user."""
+        """Removes persisted encrypted broker credentials and in-memory adapters for this user."""
+        if account_id:
+            self._adapters.pop(account_id, None)
         if not account_id or account_id.startswith("GUEST_"):
             return
         if self.supabase and self.supabase.is_active:
@@ -212,33 +235,35 @@ class BrokerEngine:
 
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = sess["broker_name"].lower()
+            acc_id = sess["account_id"]
             try:
                 if "groww" in b_name:
-                    live_h = groww_adapter.fetch_live_holdings()
+                    adapter = self.get_adapter(acc_id, "groww")
+                    live_h = adapter.fetch_live_holdings()
                     if live_h:
                         active_holdings = live_h
-                    margins = groww_adapter.fetch_live_margins()
+                    margins = adapter.fetch_live_margins()
                     current_cash = margins.get("available_cash", current_cash)
                 elif "dhan" in b_name:
-                    from .dhan import dhan_adapter
-                    live_h = dhan_adapter.get_holdings()
+                    adapter = self.get_adapter(acc_id, "dhan")
+                    live_h = adapter.get_holdings()
                     if live_h:
                         active_holdings = live_h
-                    funds = dhan_adapter.get_funds()
+                    funds = adapter.get_funds()
                     current_cash = funds.get("available_cash", current_cash)
                 elif "zerodha" in b_name or "kite" in b_name:
-                    from .zerodha import zerodha_adapter
-                    live_h = zerodha_adapter.get_holdings()
+                    adapter = self.get_adapter(acc_id, "zerodha")
+                    live_h = adapter.get_holdings()
                     if live_h:
                         active_holdings = live_h
-                    funds = zerodha_adapter.get_funds()
+                    funds = adapter.get_funds()
                     current_cash = funds.get("available_cash", current_cash)
                 elif "angel" in b_name:
-                    from .angel import angel_adapter
-                    live_h = angel_adapter.get_holdings()
+                    adapter = self.get_adapter(acc_id, "angel")
+                    live_h = adapter.get_holdings()
                     if live_h:
                         active_holdings = live_h
-                    funds = angel_adapter.get_funds()
+                    funds = adapter.get_funds()
                     current_cash = funds.get("available_cash", current_cash)
             except Exception as e:
                 print(f"Broker live sync note ({sess['broker_name']}):", e)
@@ -322,20 +347,17 @@ class BrokerEngine:
             "positions": positions_data
         }
 
-    def _get_live_cash(self, broker_name: str, fallback: float) -> float:
+    def _get_live_cash(self, account_id: str, broker_name: str, fallback: float) -> float:
         b_name = (broker_name or "").lower()
         try:
             if "groww" in b_name:
-                return float(groww_adapter.fetch_live_margins().get("available_cash", fallback))
+                return float(self.get_adapter(account_id, "groww").fetch_live_margins().get("available_cash", fallback))
             if "dhan" in b_name:
-                from .dhan import dhan_adapter
-                return float(dhan_adapter.get_funds().get("available_cash", fallback))
+                return float(self.get_adapter(account_id, "dhan").get_funds().get("available_cash", fallback))
             if "zerodha" in b_name or "kite" in b_name:
-                from .zerodha import zerodha_adapter
-                return float(zerodha_adapter.get_funds().get("available_cash", fallback))
+                return float(self.get_adapter(account_id, "zerodha").get_funds().get("available_cash", fallback))
             if "angel" in b_name:
-                from .angel import angel_adapter
-                return float(angel_adapter.get_funds().get("available_cash", fallback))
+                return float(self.get_adapter(account_id, "angel").get_funds().get("available_cash", fallback))
         except Exception:
             pass
         return fallback
@@ -358,7 +380,7 @@ class BrokerEngine:
 
         available_cash = sess["available_cash"]
         if sess["active_mode"] == "LIVE_DEMAT":
-            available_cash = self._get_live_cash(sess["broker_name"], available_cash)
+            available_cash = self._get_live_cash(sess["account_id"], sess["broker_name"], available_cash)
 
         if side == "BUY" and required_capital > available_cash:
             raise ValueError(f"Insufficient funds: Required ₹{required_capital}, Available ₹{available_cash:.2f}")
@@ -368,7 +390,7 @@ class BrokerEngine:
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = (sess["broker_name"] or "").lower()
             if "groww" in b_name:
-                broker_res = groww_adapter.place_live_order({
+                broker_res = self.get_adapter(sess["account_id"], "groww").place_live_order({
                     "symbol": symbol,
                     "quantity": quantity,
                     "side": side,
@@ -563,7 +585,7 @@ class BrokerEngine:
         # 2. Check Demat holdings (Sell CNC)
         holdings_pool = sess["holdings"]
         if sess["active_mode"] == "LIVE_DEMAT" and "groww" in (sess["broker_name"] or "").lower():
-            live_h = groww_adapter.fetch_live_holdings()
+            live_h = self.get_adapter(sess["account_id"], "groww").fetch_live_holdings()
             if live_h:
                 holdings_pool = live_h
 
@@ -579,7 +601,7 @@ class BrokerEngine:
             if sess["active_mode"] == "LIVE_DEMAT":
                 b_name = (sess["broker_name"] or "").lower()
                 if "groww" in b_name:
-                    broker_res = groww_adapter.place_live_order({
+                    broker_res = self.get_adapter(sess["account_id"], "groww").place_live_order({
                         "symbol": sym,
                         "quantity": qty,
                         "side": "SELL",

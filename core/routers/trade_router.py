@@ -97,8 +97,10 @@ def toggle_autotrader(
     account_id: str = Depends(get_current_user_id)
 ):
     """
-    Toggles the autonomous execution daemon on/off.
+    Toggles the autonomous execution daemon on/off (requires authenticated user).
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to control Auto-Trader.")
     active_state = payload.is_active if payload else None
     new_state = autotrader_engine.toggle(active_state)
     return {
@@ -113,8 +115,10 @@ def update_autotrader_config(
     account_id: str = Depends(get_current_user_id)
 ):
     """
-    Updates Auto-Trader max capital per trade and max open positions.
+    Updates Auto-Trader max capital per trade and max open positions (requires authenticated user).
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to modify Auto-Trader configuration.")
     if payload.max_capital_per_trade is not None and payload.max_capital_per_trade < 100:
         raise HTTPException(status_code=400, detail="Max capital per trade must be at least ₹100.")
     if payload.max_open_positions is not None and (payload.max_open_positions < 1 or payload.max_open_positions > 25):
@@ -132,8 +136,10 @@ def update_autotrader_config(
 @router.post("/autotrader/cycle")
 async def trigger_autotrader_cycle(account_id: str = Depends(get_current_user_id)):
     """
-    Manually triggers one quant execution cycle (evaluates entries at pivot and exits at target/SL).
+    Manually triggers one quant execution cycle (requires authenticated user).
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to run Auto-Trader cycles.")
     events = await autotrader_engine.run_cycle()
     return {
         "success": True,

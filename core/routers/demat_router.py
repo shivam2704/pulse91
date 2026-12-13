@@ -33,14 +33,14 @@ def connect_user_broker(
     broker_upper = payload.broker.upper()
     try:
         if broker_upper == "GROWW":
-            from ..brokers.groww import groww_adapter
             if not payload.api_key or not payload.api_secret:
                 raise ValueError("Groww requires API Key and API Secret.")
-            groww_adapter.api_key = payload.api_key
-            groww_adapter.secret = payload.api_secret
-            groww_adapter.access_token = None
-            groww_adapter.client = None
-            client = groww_adapter.get_client()
+            adapter = broker_engine.get_adapter(user_account, "groww")
+            adapter.api_key = payload.api_key
+            adapter.secret = payload.api_secret
+            adapter.access_token = None
+            adapter.client = None
+            client = adapter.get_client()
             holdings = client.get_holdings_for_user(timeout=5)
             broker_engine.set_mode("LIVE_DEMAT", "Groww", account_id=user_account)
             broker_engine.save_broker_connection(user_account, {
@@ -57,15 +57,15 @@ def connect_user_broker(
             }
 
         elif broker_upper in ["DHAN", "DHANHQ"]:
-            from ..brokers.dhan import dhan_adapter
             c_id = payload.client_id or payload.api_key
             token = payload.access_token or payload.api_secret
             if not c_id or not token:
                 raise ValueError("DhanHQ requires Client ID and Access Token.")
-            dhan_adapter.client_id = c_id
-            dhan_adapter.access_token = token
-            dhan_adapter.client = None
-            holdings = dhan_adapter.get_holdings()
+            adapter = broker_engine.get_adapter(user_account, "dhan")
+            adapter.client_id = c_id
+            adapter.access_token = token
+            adapter.client = None
+            holdings = adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "DhanHQ", account_id=user_account)
             broker_engine.save_broker_connection(user_account, {
                 "broker": "DHANHQ",
@@ -80,17 +80,17 @@ def connect_user_broker(
             }
 
         elif broker_upper in ["ZERODHA", "KITE"]:
-            from ..brokers.zerodha import zerodha_adapter
             key = payload.api_key
             secret = payload.api_secret
             token = payload.access_token
             if not key or not (token or secret):
                 raise ValueError("Zerodha requires Kite API Key and Access Token (or API Secret).")
-            zerodha_adapter.api_key = key
-            zerodha_adapter.api_secret = secret
-            zerodha_adapter.access_token = token
-            zerodha_adapter.client = None
-            holdings = zerodha_adapter.get_holdings()
+            adapter = broker_engine.get_adapter(user_account, "zerodha")
+            adapter.api_key = key
+            adapter.api_secret = secret
+            adapter.access_token = token
+            adapter.client = None
+            holdings = adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "Zerodha", account_id=user_account)
             broker_engine.save_broker_connection(user_account, {
                 "broker": "ZERODHA",
@@ -106,19 +106,19 @@ def connect_user_broker(
             }
 
         elif broker_upper in ["ANGEL", "ANGELONE"]:
-            from ..brokers.angel import angel_adapter
             key = payload.api_key
             c_code = payload.client_id or payload.account_id
             pin = payload.pin or payload.api_secret
             totp = payload.totp_secret
             if not key or not c_code or not pin or not totp:
                 raise ValueError("Angel One requires API Key, Client Code, PIN, and TOTP.")
-            angel_adapter.api_key = key
-            angel_adapter.client_code = c_code
-            angel_adapter.pin = pin
-            angel_adapter.totp_secret = totp
-            angel_adapter.client = None
-            holdings = angel_adapter.get_holdings()
+            adapter = broker_engine.get_adapter(user_account, "angel")
+            adapter.api_key = key
+            adapter.client_code = c_code
+            adapter.pin = pin
+            adapter.totp_secret = totp
+            adapter.client = None
+            holdings = adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "AngelOne", account_id=user_account)
             broker_engine.save_broker_connection(user_account, {
                 "broker": "ANGELONE",
