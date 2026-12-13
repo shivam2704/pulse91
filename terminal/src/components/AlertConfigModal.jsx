@@ -11,12 +11,13 @@ export default function AlertConfigModal({
   if (!isOpen) return null;
 
   const [activeChannel, setActiveChannel] = useState('TELEGRAM'); // 'TELEGRAM' | 'WHATSAPP'
-  const [isTgLinked, setIsTgLinked] = useState(false);
-  const [tgUsername, setTgUsername] = useState(null);
+  const [isTgLinked, setIsTgLinked] = useState(() => localStorage.getItem('pulse91_tg_linked') === 'true');
+  const [tgUsername, setTgUsername] = useState(() => localStorage.getItem('pulse91_tg_username') || null);
   const [botUsername, setBotUsername] = useState(null);
   const [deepLink, setDeepLink] = useState(null);
   const [botConfigured, setBotConfigured] = useState(true);
   const [isWaitingLink, setIsWaitingLink] = useState(false);
+  const [isLoadingConfig, setIsLoadingConfig] = useState(() => localStorage.getItem('pulse91_tg_linked') !== 'true');
   const pollRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState(
@@ -36,15 +37,25 @@ export default function AlertConfigModal({
       setIsWaitingLink(false);
       return;
     }
+    const hasCachedLink = localStorage.getItem('pulse91_tg_linked') === 'true';
+    if (!hasCachedLink) setIsLoadingConfig(true);
     api.alerts.getConfig()
       .then((data) => {
-        setIsTgLinked(Boolean(data?.is_telegram_linked));
-        setTgUsername(data?.telegram_username || null);
+        const linked = Boolean(data?.is_telegram_linked);
+        const uname = data?.telegram_username || null;
+        setIsTgLinked(linked);
+        setTgUsername(uname);
+        localStorage.setItem('pulse91_tg_linked', String(linked));
+        if (uname) localStorage.setItem('pulse91_tg_username', uname);
+        else localStorage.removeItem('pulse91_tg_username');
         setBotUsername(data?.telegram_bot_username || null);
         setDeepLink(data?.telegram_deep_link || null);
         setBotConfigured(data?.telegram_bot_configured !== false);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        setIsLoadingConfig(false);
+      });
 
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
@@ -58,7 +69,10 @@ export default function AlertConfigModal({
         if (pollRef.current) clearInterval(pollRef.current);
         setIsWaitingLink(false);
         setIsTgLinked(true);
-        setTgUsername(data.username || 'Telegram User');
+        const uname = data.username || 'Telegram User';
+        setTgUsername(uname);
+        localStorage.setItem('pulse91_tg_linked', 'true');
+        localStorage.setItem('pulse91_tg_username', uname);
         setStatusMessage({ type: 'success', text: `Connected to Telegram (@${data.username})!` });
         return true;
       }
@@ -98,6 +112,8 @@ export default function AlertConfigModal({
       await api.alerts.disconnectTelegram();
       setIsTgLinked(false);
       setTgUsername(null);
+      localStorage.setItem('pulse91_tg_linked', 'false');
+      localStorage.removeItem('pulse91_tg_username');
       setTestPreview(null);
       setStatusMessage({ type: 'success', text: 'Telegram disconnected.' });
     } catch (err) {
@@ -278,7 +294,12 @@ export default function AlertConfigModal({
 
         {activeChannel === 'TELEGRAM' ? (
           <div className="mt-4 space-y-4 text-xs">
-            {isTgLinked ? (
+            {isLoadingConfig ? (
+              <div className="bg-[#121724] border border-[#1e2838] rounded-xl p-4 flex items-center gap-3 text-gray-400 font-mono text-xs">
+                <RefreshCw className="w-4 h-4 animate-spin text-emerald-400 shrink-0" />
+                <span>Checking Telegram connection...</span>
+              </div>
+            ) : isTgLinked ? (
               <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />

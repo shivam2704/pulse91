@@ -43,6 +43,11 @@ def connect_user_broker(
             client = groww_adapter.get_client()
             holdings = client.get_holdings_for_user(timeout=5)
             broker_engine.set_mode("LIVE_DEMAT", "Groww", account_id=user_account)
+            broker_engine.save_broker_connection(user_account, {
+                "broker": "GROWW",
+                "api_key": payload.api_key,
+                "api_secret": payload.api_secret
+            })
             raw_h = holdings.get("holdings", []) if isinstance(holdings, dict) else []
             return {
                 "success": True,
@@ -62,6 +67,11 @@ def connect_user_broker(
             dhan_adapter.client = None
             holdings = dhan_adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "DhanHQ", account_id=user_account)
+            broker_engine.save_broker_connection(user_account, {
+                "broker": "DHANHQ",
+                "client_id": c_id,
+                "access_token": token
+            })
             return {
                 "success": True,
                 "message": f"Successfully connected to DhanHQ! Found {len(holdings)} Demat holdings.",
@@ -82,6 +92,12 @@ def connect_user_broker(
             zerodha_adapter.client = None
             holdings = zerodha_adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "Zerodha", account_id=user_account)
+            broker_engine.save_broker_connection(user_account, {
+                "broker": "ZERODHA",
+                "api_key": key,
+                "api_secret": secret,
+                "access_token": token
+            })
             return {
                 "success": True,
                 "message": f"Successfully connected to Zerodha Kite! Found {len(holdings)} Demat holdings.",
@@ -104,6 +120,13 @@ def connect_user_broker(
             angel_adapter.client = None
             holdings = angel_adapter.get_holdings()
             broker_engine.set_mode("LIVE_DEMAT", "AngelOne", account_id=user_account)
+            broker_engine.save_broker_connection(user_account, {
+                "broker": "ANGELONE",
+                "api_key": key,
+                "client_id": c_code,
+                "pin": pin,
+                "totp_secret": totp
+            })
             return {
                 "success": True,
                 "message": f"Successfully connected to Angel One SmartAPI! Found {len(holdings)} Demat holdings.",
@@ -122,6 +145,7 @@ def disconnect_user_broker(account_id: str = Depends(get_current_user_id)):
     Disconnects the active broker and resets the session to Sandbox mode for this user.
     """
     broker_engine.set_mode("SANDBOX", "Pulse91 Sandbox Broker", account_id=account_id)
+    broker_engine.clear_broker_connection(account_id)
     return {
         "success": True,
         "message": "Disconnected broker account. Switched to Sandbox mode.",

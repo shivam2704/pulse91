@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, ShoppingCart, ShieldCheck, Calculator, ArrowRight, TrendingUp, TrendingDown, Percent, Info, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
+import { X, ShoppingCart, ShieldCheck, AlertTriangle, Calculator, ArrowRight, TrendingUp, TrendingDown, Percent, Info, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
 
 export default function OrderExecutionModal({
   isOpen,
@@ -7,9 +7,12 @@ export default function OrderExecutionModal({
   stock,
   onConfirmOrder,
   availableCash,
+  dematMode = 'SANDBOX',
+  brokerName = 'Broker',
   onViewDemat
 }) {
   if (!isOpen || !stock) return null;
+  const isLiveMode = dematMode === 'LIVE_DEMAT';
 
   const ltp = Number(stock.ltp || 0);
   
@@ -417,7 +420,9 @@ export default function OrderExecutionModal({
               <button
                 type="submit"
                 disabled={!hasSufficientFunds || isSubmitting}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                className={`w-full sm:w-auto px-6 py-2.5 rounded-xl text-white font-bold text-xs transition-colors shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer ${
+                  isLiveMode ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
               >
                 {isSubmitting ? (
                   <>
@@ -425,10 +430,16 @@ export default function OrderExecutionModal({
                     <span>Executing...</span>
                   </>
                 ) : (
-                  'Confirm 1-Click Buy'
+                  isLiveMode ? `Confirm Live Buy (${brokerName})` : 'Confirm 1-Click Buy'
                 )}
               </button>
             </div>
+            {isLiveMode && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] font-mono flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>LIVE DEMAT ORDER: Submitting will place a real order on your connected {brokerName} account.</span>
+              </div>
+            )}
           </form>
         )}
       </div>

@@ -120,6 +120,8 @@ async def autotrader_background_worker():
 
 @app.on_event("startup")
 async def startup_event():
+    from .services.migrations import run_migrations
+    run_migrations()
     asyncio.create_task(autotrader_background_worker())
 
 @app.websocket("/ws")

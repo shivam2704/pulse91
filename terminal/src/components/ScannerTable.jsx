@@ -1,6 +1,7 @@
-import React from 'react';
-import { ArrowUpRight, ShoppingCart } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { ArrowUpRight, ShoppingCart, ArrowUpDown } from 'lucide-react';
 import { formatINR, formatBuyZone, formatHorizon } from '../utils/formatters';
+import InfoTooltip from './InfoTooltip';
 
 function getVerdictBadgeClass(verdict) {
   if (verdict === 'STRONG BUY') return 'badge-strong-buy';
@@ -28,19 +29,92 @@ export default function ScannerTable({
   emptyMessage = 'No matching stocks found.',
   useWeeklyRank = false
 }) {
+  const [verdictFilter, setVerdictFilter] = useState('ALL'); // 'ALL' | 'STRONG_BUY' | 'MOMENTUM_BUY'
+  const [sortBy, setSortBy] = useState('SCORE_DESC'); // 'SCORE_DESC' | 'TARGET_PCT_DESC' | 'LTP_ASC' | 'LTP_DESC'
+
+  const getTargetPct = (stock) => {
+    if (stock.trade_plan?.target_1_pct != null) return Number(stock.trade_plan.target_1_pct);
+    const t1 = stock.trade_plan?.target_1_price ?? stock.trade_plan?.target_1 ?? stock.ltp;
+    return stock.ltp > 0 && t1 ? ((t1 - stock.ltp) / stock.ltp) * 100 : 0;
+  };
+
+  const strongCount = useMemo(() => stocks.filter((s) => s.verdict === 'STRONG BUY').length, [stocks]);
+  const momentumCount = useMemo(() => stocks.filter((s) => s.verdict?.includes('MOMENTUM')).length, [stocks]);
+
+  const displayStocks = useMemo(() => {
+    const filtered = stocks
+      .map((s, idx) => ({ ...s, _origRank: useWeeklyRank ? (s.weekly_rank ?? idx + 1) : idx + 1 }))
+      .filter((s) => {
+        if (verdictFilter === 'STRONG_BUY') return s.verdict === 'STRONG BUY';
+        if (verdictFilter === 'MOMENTUM_BUY') return s.verdict?.includes('MOMENTUM');
+        return true;
+      });
+
+    if (sortBy === 'TARGET_PCT_DESC') {
+      filtered.sort((a, b) => getTargetPct(b) - getTargetPct(a));
+    } else if (sortBy === 'LTP_ASC') {
+      filtered.sort((a, b) => (a.ltp || 0) - (b.ltp || 0));
+    } else if (sortBy === 'LTP_DESC') {
+      filtered.sort((a, b) => (b.ltp || 0) - (a.ltp || 0));
+    } else {
+      filtered.sort((a, b) => (b.confluence_score || 0) - (a.confluence_score || 0));
+    }
+    return filtered;
+  }, [stocks, verdictFilter, sortBy, useWeeklyRank]);
+
   return (
     <>
+      {/* Filter & Sort Toolbar */}
+      {stocks.length > 0 && (
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2">
+          <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold overflow-x-auto no-scrollbar">
+            {[
+              { key: 'ALL', label: `All (${stocks.length})` },
+              { key: 'STRONG_BUY', label: `Strong Buy (${strongCount})` },
+              { key: 'MOMENTUM_BUY', label: `Momentum (${momentumCount})` }
+            ].map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setVerdictFilter(pill.key)}
+                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  verdictFilter === pill.key
+                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <ArrowUpDown className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="bg-[#131a29] border border-[#20293d] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-gray-300 focus:outline-none focus:border-emerald-500/50 cursor-pointer"
+            >
+              <option value="SCORE_DESC">Sort: Confluence Score ↓</option>
+              <option value="TARGET_PCT_DESC">Sort: Target 1 Upside % ↓</option>
+              <option value="LTP_ASC">Sort: Price (Low → High)</option>
+              <option value="LTP_DESC">Sort: Price (High → Low)</option>
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Card Layout (< md) */}
-      <div className="md:hidden space-y-2.5 mt-4">
-        {stocks.length === 0 ? (
+      <div className="md:hidden space-y-2.5 mt-2">
+        {displayStocks.length === 0 ? (
           <div className="py-8 text-center text-xs text-gray-400 bg-[#0b0f18] border border-[#1b2336] rounded-xl">
-            {emptyMessage}
+            {stocks.length === 0 ? emptyMessage : 'No stocks match the selected verdict filter.'}
           </div>
         ) : (
-          stocks.map((stock, idx) => {
+          displayStocks.map((stock, idx) => {
             const score = stock.confluence_score;
             const isStrong = stock.verdict === 'STRONG BUY';
-            const rank = useWeeklyRank ? (stock.weekly_rank ?? idx + 1) : idx + 1;
+            const rank = stock._origRank ?? (idx + 1);
             const isSelected = selectedSymbol === stock.symbol;
             const target1Price = stock.trade_plan?.target_1_price ?? stock.trade_plan?.target_1 ?? stock.ltp;
             const target1Pct =
@@ -135,33 +209,48 @@ export default function ScannerTable({
       </div>
 
       {/* Desktop 9-Column Table (>= md) */}
-      <div className="hidden md:block overflow-x-auto mt-4">
+      <div className="hidden md:block overflow-x-auto mt-2">
       <table className="w-full min-w-[1190px] table-fixed text-left text-xs">
         <thead>
           <tr className="border-b border-[#1b2336] text-gray-400 font-semibold uppercase tracking-wider text-[11px]">
             <th className="py-3 px-2 w-[64px]"># Rank</th>
             <th className="py-3 px-3 w-[196px]">Stock & Sector</th>
             <th className="py-3 px-3 w-[112px]">LTP (₹)</th>
-            <th className="py-3 px-3 w-[164px]">Confluence Score</th>
+            <th className="py-3 px-3 w-[164px]">
+              <span className="inline-flex items-center gap-1">
+                <span>Confluence Score</span>
+                <InfoTooltip text="0–100 score across 5 Pillars: Market Regime (20), Dynamic RS vs Nifty (20), Technicals (25), Delivery/Flow (20), Fundamentals (15)." />
+              </span>
+            </th>
             <th className="py-3 px-3 w-[138px]">Verdict</th>
             <th className="py-3 px-3 w-[124px]">Holding Horizon</th>
-            <th className="py-3 px-3 w-[180px]">Buy Zone</th>
-            <th className="py-3 px-3 w-[116px]">Target 1</th>
+            <th className="py-3 px-3 w-[180px]">
+              <span className="inline-flex items-center gap-1">
+                <span>Buy Zone</span>
+                <InfoTooltip text="Ideal entry band (-0.2% to +0.4% around LTP) to avoid chasing extended breakouts." />
+              </span>
+            </th>
+            <th className="py-3 px-3 w-[116px]">
+              <span className="inline-flex items-center gap-1">
+                <span>Target 1</span>
+                <InfoTooltip text="Volatility-scaled 1:2 Risk-Reward target derived from 14-day ATR Stop-Loss." align="right" />
+              </span>
+            </th>
             <th className="py-3 px-3 w-[96px] text-right">Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#161d2d]">
-          {stocks.length === 0 ? (
+          {displayStocks.length === 0 ? (
             <tr>
               <td colSpan="9" className="py-8 text-center text-gray-400">
-                {emptyMessage}
+                {stocks.length === 0 ? emptyMessage : 'No stocks match the selected verdict filter.'}
               </td>
             </tr>
           ) : (
-            stocks.map((stock, idx) => {
+            displayStocks.map((stock, idx) => {
               const score = stock.confluence_score;
               const isStrong = stock.verdict === 'STRONG BUY';
-              const rank = useWeeklyRank ? (stock.weekly_rank ?? idx + 1) : idx + 1;
+              const rank = stock._origRank ?? (idx + 1);
               const isSelected = selectedSymbol === stock.symbol;
               const target1Price = stock.trade_plan?.target_1_price ?? stock.trade_plan?.target_1 ?? stock.ltp;
               const target1Pct =

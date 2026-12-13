@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen, ChevronUp, ChevronDown } from 'lucide-react';
+import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen, ChevronUp, ChevronDown, Pencil, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
+import InfoTooltip from './InfoTooltip';
 
 export default function PortfolioPositionsPanel({
   demat,
@@ -29,6 +30,47 @@ export default function PortfolioPositionsPanel({
   const [holdingsSort, setHoldingsSort] = useState('DEFAULT'); // 'DEFAULT' | 'PNL_DESC' | 'PNL_ASC'
   const [showAllRoster, setShowAllRoster] = useState(false);
   const [showAllHoldings, setShowAllHoldings] = useState(false);
+  const [tgStatus, setTgStatus] = useState(() => ({
+    linked: localStorage.getItem('pulse91_tg_linked') === 'true',
+    username: localStorage.getItem('pulse91_tg_username') || null
+  }));
+  const [isEditingCap, setIsEditingCap] = useState(false);
+  const [capInput, setCapInput] = useState(String(autotrader?.max_capital_per_trade || 3000));
+  const [maxPosInput, setMaxPosInput] = useState(String(autotrader?.max_open_positions || 3));
+  const [isSavingCap, setIsSavingCap] = useState(false);
+
+  const handleSaveAllocation = async () => {
+    const cap = Number(capInput);
+    const maxPos = Number(maxPosInput);
+    if (!Number.isFinite(cap) || cap < 100 || !Number.isFinite(maxPos) || maxPos < 1) return;
+    setIsSavingCap(true);
+    try {
+      await api.trade.updateAutotraderConfig({
+        max_capital_per_trade: cap,
+        max_open_positions: maxPos
+      });
+      setIsEditingCap(false);
+      if (autotrader) {
+        autotrader.max_capital_per_trade = cap;
+        autotrader.max_open_positions = maxPos;
+      }
+    } catch (err) {
+      console.warn('Failed to update allocation:', err);
+    } finally {
+      setIsSavingCap(false);
+    }
+  };
+
+  useEffect(() => {
+    api.alerts.getConfig()
+      .then((data) => {
+        setTgStatus({
+          linked: Boolean(data?.is_telegram_linked),
+          username: data?.telegram_username || null
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchOrderHistory = async () => {
     setHistoryLoading(true);
@@ -133,7 +175,10 @@ export default function PortfolioPositionsPanel({
           <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center gap-2.5">
             <Target className="w-4 h-4 text-emerald-400 shrink-0" />
             <div>
-              <span className="text-[10px] text-gray-400 font-semibold block uppercase">Auto-Sell Target</span>
+              <span className="text-[10px] text-gray-400 font-semibold flex items-center gap-1 uppercase">
+                <span>Auto-Sell Target</span>
+                <InfoTooltip text="Auto-Trader books profit at 2× Stop-Loss distance (1:2 R:R) only on positions opened by Auto-Trader." />
+              </span>
               <strong className="text-emerald-400 font-mono text-sm">Dynamic ATR (1:2 R:R)</strong>
             </div>
           </div>
@@ -141,35 +186,102 @@ export default function PortfolioPositionsPanel({
           <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center gap-2.5">
             <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
             <div>
-              <span className="text-[10px] text-gray-400 font-semibold block uppercase">Auto-Cut Loss</span>
+              <span className="text-[10px] text-gray-400 font-semibold flex items-center gap-1 uppercase">
+                <span>Auto-Cut Loss</span>
+                <InfoTooltip text="Volatility-based Stop-Loss (max of 1.5× 14-day ATR or 2%). Never auto-sells pre-existing Demat holdings." />
+              </span>
               <strong className="text-red-400 font-mono text-sm">Dynamic ATR Defense</strong>
             </div>
           </div>
 
-          <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center gap-2.5">
-            <ShoppingBag className="w-4 h-4 text-cyan-400 shrink-0" />
-            <div>
-              <span className="text-[10px] text-gray-400 font-semibold block uppercase">Max Allocation / Position</span>
-              <strong className="text-white font-mono text-sm">₹{Number(autotrader?.max_capital_per_trade || 3000).toLocaleString('en-IN')} (Max {autotrader?.max_open_positions || 3} Setups)</strong>
+          <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ShoppingBag className="w-4 h-4 text-cyan-400 shrink-0" />
+              <div className="min-w-0">
+                <span className="text-[10px] text-gray-400 font-semibold flex items-center gap-1 uppercase">
+                  <span>Max Allocation / Position</span>
+                  <InfoTooltip text={`Auto-Trader cap: spends up to ₹${Number(autotrader?.max_capital_per_trade || 3000).toLocaleString('en-IN')} per automated trade and keeps at most ${autotrader?.max_open_positions || 3} Auto-Trader stocks open at once. Manual 1-Click Buy has no cap.`} />
+                </span>
+                {isEditingCap ? (
+                  <div className="flex items-center gap-1.5 mt-1">
+                    <input
+                      type="number"
+                      min="100"
+                      step="500"
+                      value={capInput}
+                      onChange={(e) => setCapInput(e.target.value)}
+                      className="w-20 bg-[#181f30] border border-[#2a3652] rounded px-1.5 py-0.5 text-xs font-mono text-white"
+                      title="Max ₹ per Auto-Trader trade"
+                    />
+                    <span className="text-[10px] text-gray-400">Max</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="25"
+                      value={maxPosInput}
+                      onChange={(e) => setMaxPosInput(e.target.value)}
+                      className="w-12 bg-[#181f30] border border-[#2a3652] rounded px-1.5 py-0.5 text-xs font-mono text-white"
+                      title="Max open Auto-Trader setups"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveAllocation}
+                      disabled={isSavingCap}
+                      className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                      title="Save"
+                    >
+                      <Check className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingCap(false)}
+                      className="p-1 rounded bg-[#1a2234] text-gray-400 hover:text-white cursor-pointer"
+                      title="Cancel"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <strong className="text-white font-mono text-sm">
+                    ₹{Number(autotrader?.max_capital_per_trade || 3000).toLocaleString('en-IN')} (Max {autotrader?.max_open_positions || 3} Setups)
+                  </strong>
+                )}
+              </div>
             </div>
+            {!isEditingCap && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCapInput(String(autotrader?.max_capital_per_trade || 3000));
+                  setMaxPosInput(String(autotrader?.max_open_positions || 3));
+                  setIsEditingCap(true);
+                }}
+                className="p-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#222b40] text-gray-400 hover:text-emerald-400 transition-colors shrink-0 cursor-pointer"
+                title="Edit Auto-Trader Allocation"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5">
-              <PhoneCall className={`w-4 h-4 shrink-0 ${whatsAppPhone ? 'text-emerald-400' : 'text-gray-500'}`} />
+              <PhoneCall className={`w-4 h-4 shrink-0 ${tgStatus.linked ? 'text-emerald-400' : 'text-gray-500'}`} />
               <div>
                 <span className="text-[10px] text-gray-400 font-semibold block uppercase">Trade Alert Target</span>
-                {whatsAppPhone ? (
-                  <strong className="text-emerald-400 font-mono text-xs">{whatsAppPhone}</strong>
+                {tgStatus.linked ? (
+                  <strong className="text-emerald-400 font-mono text-xs">
+                    Telegram ({tgStatus.username ? `@${tgStatus.username}` : 'Linked'})
+                  </strong>
                 ) : (
                   <span className="text-amber-400 font-mono text-xs">Not Linked</span>
                 )}
               </div>
             </div>
-            {!whatsAppPhone && onOpenWhatsAppModal && (
+            {!tgStatus.linked && onOpenWhatsAppModal && (
               <button
                 onClick={onOpenWhatsAppModal}
-                className="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[10px] font-semibold transition-all shrink-0"
+                className="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[10px] font-semibold transition-all shrink-0 cursor-pointer"
               >
                 Link Now
               </button>

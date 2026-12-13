@@ -107,6 +107,28 @@ def toggle_autotrader(
         "status": autotrader_engine.get_status(account_id=account_id)
     }
 
+@router.post("/autotrader/config")
+def update_autotrader_config(
+    payload: AutoTraderConfigPayload,
+    account_id: str = Depends(get_current_user_id)
+):
+    """
+    Updates Auto-Trader max capital per trade and max open positions.
+    """
+    if payload.max_capital_per_trade is not None and payload.max_capital_per_trade < 100:
+        raise HTTPException(status_code=400, detail="Max capital per trade must be at least ₹100.")
+    if payload.max_open_positions is not None and (payload.max_open_positions < 1 or payload.max_open_positions > 25):
+        raise HTTPException(status_code=400, detail="Max open positions must be between 1 and 25.")
+    autotrader_engine.set_config(
+        max_capital=payload.max_capital_per_trade,
+        max_positions=payload.max_open_positions,
+        phone=payload.notification_phone
+    )
+    return {
+        "success": True,
+        "status": autotrader_engine.get_status(account_id=account_id)
+    }
+
 @router.post("/autotrader/cycle")
 async def trigger_autotrader_cycle(account_id: str = Depends(get_current_user_id)):
     """

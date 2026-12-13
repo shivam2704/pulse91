@@ -930,6 +930,8 @@ export default function App() {
         stock={orderModalStock}
         onConfirmOrder={handleConfirmOrder}
         availableCash={demat?.available_cash ?? 0}
+        dematMode={demat?.mode || 'SANDBOX'}
+        brokerName={demat?.broker || 'Broker'}
         onViewDemat={() => setActiveMainTab('PORTFOLIO_POSITIONS')}
       />
 

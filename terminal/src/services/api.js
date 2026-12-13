@@ -105,6 +105,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ is_active: isActive })
     }),
+    updateAutotraderConfig: (config) => request('/api/v1/trade/autotrader/config', {
+      method: 'POST',
+      body: JSON.stringify(config)
+    }),
     runAutotraderCycle: () => request('/api/v1/trade/autotrader/cycle', {
       method: 'POST'
     })

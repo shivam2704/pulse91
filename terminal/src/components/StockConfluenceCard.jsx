@@ -4,6 +4,7 @@ import StockCandleChart from './StockCandleChart';
 import StockOrderBookPanel from './StockOrderBookPanel';
 import { api } from '../services/api';
 import { formatINR, formatBuyZone, formatHorizon } from '../utils/formatters';
+import InfoTooltip from './InfoTooltip';
 
 export default function StockConfluenceCard({
   stockData,
@@ -89,7 +90,10 @@ export default function StockConfluenceCard({
         {/* Score & Verdict Header & Close */}
         <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-[#161d2d]">
           <div className="text-right pr-4 border-r border-[#1b2336]">
-            <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">5-Pillar Score</div>
+            <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center justify-end gap-1">
+              <span>5-Pillar Score</span>
+              <InfoTooltip text="Combines Market Regime, Relative Strength vs Nifty, Moving Averages/RSI/Volume, Accumulation Flow, and Fundamentals." align="right" />
+            </div>
             <div className="flex items-baseline gap-1 justify-end font-mono mt-0.5">
               <span className="text-2xl font-bold text-white leading-none">{confluence_score}</span>
               <span className="text-xs text-gray-500">/100</span>

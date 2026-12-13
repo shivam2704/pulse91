@@ -84,7 +84,8 @@ class AutoTraderEngine:
                     target_1=t1,
                     target_2=t2,
                     stop_loss=sl,
-                    account_id=acc_id
+                    account_id=acc_id,
+                    auto_exit=False
                 )
 
     def get_status(self, account_id: Optional[str] = None) -> Dict[str, Any]:
@@ -169,7 +170,17 @@ class AutoTraderEngine:
             self.notification_phone = phone
             whatsapp_alerter.set_config(phone=phone)
 
-    def register_position(self, symbol: str, quantity: int, entry_price: float, target_1: float, stop_loss: float, target_2: Optional[float] = None, account_id: Optional[str] = None):
+    def register_position(
+        self,
+        symbol: str,
+        quantity: int,
+        entry_price: float,
+        target_1: float,
+        stop_loss: float,
+        target_2: Optional[float] = None,
+        account_id: Optional[str] = None,
+        auto_exit: bool = True
+    ):
         """
         Registers a position into the autonomous quant daemon for continuous monitoring
         and automatic exit upon reaching Target 1 (+5.55%) or Stop Loss (-2.78%).
@@ -189,7 +200,8 @@ class AutoTraderEngine:
             "target_1": target_1,
             "target_2": target_2 or round(entry_price * 1.0888, 2),
             "stop_loss": stop_loss,
-            "entry_time": now_str
+            "entry_time": now_str,
+            "auto_exit": auto_exit
         }
 
     def unregister_position(self, symbol: str, account_id: Optional[str] = None):
@@ -225,6 +237,8 @@ class AutoTraderEngine:
         positions_to_exit = []
         for acc_id, user_positions in list(self.managed_positions.items()):
             for sym, pos in list(user_positions.items()):
+                if not pos.get("auto_exit", False):
+                    continue  # Surveillance-only: never auto-sell pre-existing Demat holdings
                 ltp = market_data_engine.get_live_price(sym)
                 entry_price = pos["entry_price"]
                 t1 = pos["target_1"]

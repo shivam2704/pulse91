@@ -49,6 +49,7 @@ class AlertService:
                         return parsed
             except Exception:
                 pass
+            return None
         if self.telegram_chat_id:
             return {"chat_id": self.telegram_chat_id, "username": "Linked User"}
         return None
@@ -56,7 +57,6 @@ class AlertService:
     def set_telegram_link(self, account_id: str, chat_id: str, username: str = "Telegram User"):
         info = {"chat_id": str(chat_id), "username": username}
         self._telegram_links[account_id] = info
-        self.telegram_chat_id = str(chat_id)
         try:
             from .supabase_service import supabase_service
             supabase_service.set_setting(f"telegram_link:{account_id}", json.dumps(info))
@@ -65,9 +65,11 @@ class AlertService:
 
     def unlink_telegram(self, account_id: str):
         self._telegram_links.pop(account_id, None)
+        self.telegram_chat_id = None
         try:
             from .supabase_service import supabase_service
             supabase_service.set_setting(f"telegram_link:{account_id}", "")
+            supabase_service.set_setting("telegram_chat_id", "")
         except Exception:
             pass
 
