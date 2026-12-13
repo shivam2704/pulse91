@@ -53,6 +53,11 @@ export const api = {
     getIndices: () => request('/api/v1/scan/indices'),
     getRegime: () => request('/api/v1/scan/regime'),
     getMondayTop15: (refresh = false) => request(`/api/v1/scan/monday-top15${refresh ? '?refresh=true' : ''}`),
+    getRecentIpos: (days = 365, limit = 45, refresh = false) => {
+      const params = new URLSearchParams({ days: String(days), limit: String(limit) });
+      if (refresh) params.append('refresh', 'true');
+      return request(`/api/v1/scan/ipos?${params.toString()}`);
+    },
     scanIndex: (indexKey, limit = null, refresh = false) => {
       const params = new URLSearchParams();
       params.append('index_key', indexKey);

@@ -11,6 +11,7 @@ import AlertConfigModal from './components/AlertConfigModal';
 import ConnectBrokerModal from './components/ConnectBrokerModal';
 import NiftyIndexChartModal from './components/NiftyIndexChartModal';
 import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
+import RecentIposPanel from './components/RecentIposPanel';
 import AuthModal from './components/AuthModal';
 import {
   getCurrentUser,
@@ -21,7 +22,7 @@ import {
 } from './services/supabaseAuth';
 import { api } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
-import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket } from 'lucide-react';
 
 export default function App() {
   const [market, setMarket] = useState(null);
@@ -36,6 +37,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchError, setSearchError] = useState(null);
   const [activeMainTab, setActiveMainTab] = useState('MONDAY_WATCHLIST');
+  const [ipoData, setIpoData] = useState(null);
+  const [ipoDays, setIpoDays] = useState(365);
+  const [isLoadingIpos, setIsLoadingIpos] = useState(false);
   const [layoutMode, setLayoutMode] = useState('SPLIT_SCREEN'); // 'SPLIT_SCREEN' or 'STACKED'
   const [autotrader, setAutotrader] = useState(null);
 
@@ -320,8 +324,22 @@ export default function App() {
     );
   });
 
+  const fetchRecentIpos = async (days = ipoDays, refresh = false) => {
+    setIsLoadingIpos(true);
+    try {
+      const json = await api.scan.getRecentIpos(days, 45, refresh);
+      if (json) setIpoData(json);
+    } catch (e) {
+      console.warn('IPO scan error:', e.message);
+    } finally {
+      setIsLoadingIpos(false);
+    }
+  };
+
   const currentList = activeMainTab === 'INDEX_SCAN'
     ? filteredIndexRankings
+    : activeMainTab === 'RECENT_IPOS'
+    ? (ipoData?.rankings || [])
     : (mondayData?.picks || []);
 
   const currentIndex = currentList.findIndex((s) => s.symbol === selectedStock?.symbol);
@@ -749,6 +767,23 @@ export default function App() {
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5 shrink-0" title="Auto-Trader Active"></span>
               )}
             </button>
+
+            <button
+              onClick={() => {
+                setActiveMainTab('RECENT_IPOS');
+                if (!ipoData) fetchRecentIpos(ipoDays, false);
+              }}
+              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeMainTab === 'RECENT_IPOS'
+                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
+                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
+              }`}
+            >
+              <Rocket className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="sm:hidden">IPOs (1Y)</span>
+              <span className="hidden sm:inline">Recent IPOs (1Y)</span>
+              {isLoadingIpos && <RefreshCw className="w-3 h-3 animate-spin text-emerald-400 ml-0.5 shrink-0" />}
+            </button>
           </div>
 
           <div className="text-xs text-gray-400 font-mono hidden sm:flex items-center gap-2">
@@ -817,11 +852,13 @@ export default function App() {
                   </div>
                 )}
                 <button
+                  type="button"
                   onClick={() => handleScanIndex(selectedIndex, true)}
                   disabled={isScanningIndex}
-                  className="text-xs bg-[#151c2b] hover:bg-[#1a2336] text-gray-300 border border-[#222b40] px-3 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {isScanningIndex ? 'Scanning...' : 'Re-run Scan'}
+                  <RefreshCw className={`w-3.5 h-3.5 ${isScanningIndex ? 'animate-spin text-emerald-400' : ''}`} />
+                  <span>{isScanningIndex ? 'Scanning...' : 'Re-run Scan'}</span>
                 </button>
               </div>
             </div>
@@ -845,6 +882,27 @@ export default function App() {
               />
             )}
           </div>
+        )}
+
+        {/* 4. Recent NSE IPOs (Last 1 Year) */}
+        {activeMainTab === 'RECENT_IPOS' && (
+          <RecentIposPanel
+            ipoData={ipoData}
+            ipoDays={ipoDays}
+            isLoading={isLoadingIpos}
+            searchQuery={searchQuery}
+            selectedSymbol={selectedStock?.symbol}
+            onChangeDays={(d) => {
+              setIpoDays(d);
+              fetchRecentIpos(d, false);
+            }}
+            onRefresh={() => fetchRecentIpos(ipoDays, true)}
+            onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
+            onBuyStock={(stock) => {
+              setOrderModalStock(stock);
+              setIsOrderModalOpen(true);
+            }}
+          />
         )}
 
         {/* 3. Open Positions & Demat Portfolio with SELL Actions */}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar } from 'lucide-react';
+import { Calendar, RefreshCw } from 'lucide-react';
 import ScannerTable from './ScannerTable';
 
 export default function MondayTop15Panel({
@@ -57,11 +57,13 @@ export default function MondayTop15Panel({
           </div>
 
           <button
+            type="button"
             onClick={onRefreshMonday}
             disabled={isRefreshing}
-            className="text-xs bg-[#151c2b] hover:bg-[#1a2336] text-gray-300 border border-[#222b40] px-3 py-1.5 rounded-lg font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {isRefreshing ? 'Scanning...' : 'Re-run 8 AM Scan'}
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+            <span>{isRefreshing ? 'Scanning...' : 'Re-run Scan'}</span>
           </button>
         </div>
       </div>

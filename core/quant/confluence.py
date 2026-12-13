@@ -33,7 +33,8 @@ class ConfluenceEngine:
                 "pct_above_52w_low": 0.0,
                 "up_down_vol_ratio": 1.0,
                 "ret_63d": 0.0,
-                "ret_126d": 0.0
+                "ret_126d": 0.0,
+                "bars_count": 0
             }
 
         closes = [c["close"] for c in candles]
@@ -94,8 +95,15 @@ class ConfluenceEngine:
         up_down_vol_ratio = round(up_vol / max(1.0, down_vol), 2)
 
         # Multi-month returns for dynamic Relative Strength vs NIFTY 50
-        ret_63d = round(((closes[-1] - closes[-63]) / closes[-63]) * 100, 2) if len(closes) >= 63 and closes[-63] > 0 else 0.0
-        ret_126d = round(((closes[-1] - closes[-126]) / closes[-126]) * 100, 2) if len(closes) >= 126 and closes[-126] > 0 else ret_63d
+        # For newly listed IPOs (< 63 bars), measure return since listing day
+        bars_count = len(closes)
+        if bars_count >= 63 and closes[-63] > 0:
+            ret_63d = round(((closes[-1] - closes[-63]) / closes[-63]) * 100, 2)
+        elif bars_count >= 2 and closes[0] > 0:
+            ret_63d = round(((closes[-1] - closes[0]) / closes[0]) * 100, 2)
+        else:
+            ret_63d = 0.0
+        ret_126d = round(((closes[-1] - closes[-126]) / closes[-126]) * 100, 2) if bars_count >= 126 and closes[-126] > 0 else ret_63d
 
         return {
             "ma20": round(ma20, 2),
@@ -110,7 +118,8 @@ class ConfluenceEngine:
             "pct_above_52w_low": pct_above_low,
             "up_down_vol_ratio": up_down_vol_ratio,
             "ret_63d": ret_63d,
-            "ret_126d": ret_126d
+            "ret_126d": ret_126d,
+            "bars_count": bars_count
         }
 
     def evaluate_stock(self, symbol: str) -> Dict[str, Any]:
@@ -318,8 +327,11 @@ class ConfluenceEngine:
         regime = regime or {}
         stock_ret_63d = indicators.get("ret_63d", 0.0)
         stock_ret_126d = indicators.get("ret_126d", stock_ret_63d)
-        nifty_ret_63d = regime.get("nifty_ret_63d", 0.0)
-        nifty_ret_126d = regime.get("nifty_ret_126d", nifty_ret_63d)
+        bars_count = indicators.get("bars_count", 63)
+        raw_nifty_63d = regime.get("nifty_ret_63d", 0.0)
+        # Scale benchmark return fairly when stock has < 63 trading days (e.g., recent IPOs)
+        nifty_ret_63d = round(raw_nifty_63d * min(1.0, max(1, bars_count) / 63.0), 2) if bars_count < 63 else raw_nifty_63d
+        nifty_ret_126d = regime.get("nifty_ret_126d", nifty_ret_63d) if bars_count >= 126 else nifty_ret_63d
 
         alpha_63d = stock_ret_63d - nifty_ret_63d
         alpha_126d = stock_ret_126d - nifty_ret_126d

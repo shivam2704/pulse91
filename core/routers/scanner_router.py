@@ -145,6 +145,23 @@ def get_monday_weekly_top15(refresh: bool = False):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.get("/ipos")
+def get_recent_ipos(
+    days: int = Query(365, ge=7, le=365, description="Lookback window in days (max 365)"),
+    limit: int = Query(45, ge=5, le=80, description="Max recent IPOs to evaluate"),
+    refresh: bool = False
+):
+    """
+    Recent NSE IPOs (up to last 1 year from today):
+    Fetches official NSE EQ listings within `days` and runs 5-Pillar Confluence scoring.
+    """
+    try:
+        from ..services.ipo_service import ipo_tracker_service
+        data = ipo_tracker_service.scan_recent_ipos(days=days, limit=limit, force_refresh=refresh)
+        return {"success": True, **data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"IPO scan failed: {str(e)}")
+
 @router.get("/stock/{symbol}")
 def evaluate_single_stock(symbol: str):
     """
