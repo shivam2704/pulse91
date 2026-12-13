@@ -4,7 +4,7 @@ Centralized exports for all Pulse91 Pydantic models.
 """
 
 from .orders import OrderPayload, ExitPayload
-from .alerts import WhatsAppSendPayload, WhatsAppConfigPayload
+from .alerts import WhatsAppSendPayload, WhatsAppConfigPayload, TelegramConfigPayload
 from .portfolio import ModeSwitchPayload, BrokerConnectPayload
 
 __all__ = [
@@ -12,6 +12,7 @@ __all__ = [
     "ExitPayload",
     "WhatsAppSendPayload",
     "WhatsAppConfigPayload",
+    "TelegramConfigPayload",
     "ModeSwitchPayload",
     "BrokerConnectPayload",
 ]

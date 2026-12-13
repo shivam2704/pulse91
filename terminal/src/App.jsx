@@ -7,7 +7,7 @@ import StockConfluenceCard from './components/StockConfluenceCard';
 import DematPortfolioModal from './components/DematPortfolioModal';
 import OrderExecutionModal from './components/OrderExecutionModal';
 import WhatsAppPreviewModal from './components/WhatsAppPreviewModal';
-import WhatsAppConfigModal from './components/WhatsAppConfigModal';
+import AlertConfigModal from './components/AlertConfigModal';
 import ConnectBrokerModal from './components/ConnectBrokerModal';
 import NiftyIndexChartModal from './components/NiftyIndexChartModal';
 import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
@@ -110,6 +110,34 @@ export default function App() {
     });
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
+
+  // Lock background page scroll whenever any modal is open
+  useEffect(() => {
+    const anyModalOpen = Boolean(
+      isDematModalOpen ||
+      isConnectBrokerOpen ||
+      isNiftyChartOpen ||
+      isOrderModalOpen ||
+      isWhatsAppModalOpen ||
+      isWhatsAppConfigOpen ||
+      (isDeepDiveModalOpen && selectedStock) ||
+      isAuthModalOpen
+    );
+    document.body.style.overflow = anyModalOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [
+    isDematModalOpen,
+    isConnectBrokerOpen,
+    isNiftyChartOpen,
+    isOrderModalOpen,
+    isWhatsAppModalOpen,
+    isWhatsAppConfigOpen,
+    isDeepDiveModalOpen,
+    selectedStock,
+    isAuthModalOpen
+  ]);
 
   // 1-Hour Inactivity Auto-Logout Watcher for Authenticated Users
   useEffect(() => {
@@ -888,11 +916,11 @@ export default function App() {
           setIsConnectBrokerOpen(false);
           setIsAuthModalOpen(true);
         }}
-        onConnected={(broker) => {
-          fetchDemat();
+        onConnected={async () => {
+          await fetchDemat();
         }}
-        onDisconnect={() => {
-          fetchDemat();
+        onDisconnect={async () => {
+          await fetchDemat();
         }}
       />
 
@@ -912,7 +940,7 @@ export default function App() {
         onSendWhatsApp={handleSendWhatsApp}
       />
 
-      <WhatsAppConfigModal
+      <AlertConfigModal
         isOpen={isWhatsAppConfigOpen}
         onClose={() => setIsWhatsAppConfigOpen(false)}
         currentPhone={whatsAppPhone}

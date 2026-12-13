@@ -125,7 +125,7 @@ export default function IndexScannerBar({
                   if (searchQuery.trim() && hasResults) setIsOpen(true);
                 }}
                 onChange={(e) => onSearchChange(e.target.value)}
-                className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-8 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500/60 font-mono uppercase"
+                className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-8 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500/60"
               />
               {searchQuery && (
                 <button
@@ -188,24 +188,24 @@ export default function IndexScannerBar({
                         onClick={() => handleSelectStockItem(stock.symbol)}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#182236] transition-colors flex items-center justify-between group"
                       >
-                        <div className="flex flex-col">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-mono font-bold text-emerald-400 group-hover:text-emerald-300">
+                        <div className="flex flex-col min-w-0 pr-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xs font-mono font-bold text-emerald-400 group-hover:text-emerald-300 shrink-0">
                               {stock.symbol}
                             </span>
-                            <span className="text-[11px] text-gray-300 line-clamp-1">
+                            <span className="text-[11px] text-gray-300 truncate">
                               {stock.name}
                             </span>
                           </div>
-                          <span className="text-[10px] text-gray-500">
+                          <span className="text-[10px] text-gray-500 truncate">
                             {stock.sector}
                           </span>
                         </div>
-                        <div className="text-right">
-                          <span className="text-xs font-mono font-bold text-white">
+                        <div className="text-right shrink-0">
+                          <span className="text-xs font-mono font-bold text-white whitespace-nowrap">
                             ₹{stock.ltp.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </span>
-                          <span className="block text-[9px] text-emerald-400/80">
+                          <span className="block text-[9px] text-emerald-400/80 whitespace-nowrap">
                             Click for Candlestick
                           </span>
                         </div>

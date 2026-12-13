@@ -359,7 +359,7 @@ class BrokerEngine:
             if order_data.get("sl_price"):
                 extra["stop_loss"] = order_data["sl_price"]
             alert_text = whatsapp_alerter.format_execution_alert(order_record, extra)
-            whatsapp_alerter.dispatch_whatsapp(alert_text)
+            whatsapp_alerter.dispatch_whatsapp(alert_text, account_id=sess["account_id"])
         except Exception:
             pass
 
@@ -396,7 +396,7 @@ class BrokerEngine:
             "success": True,
             "order": order_record,
             "gtt": gtt_created,
-            "message": f"Successfully executed {side} {quantity} shares of {symbol} at ₹{execution_price:.2f}. WhatsApp alert dispatched."
+            "message": f"Successfully executed {side} {quantity} shares of {symbol} at ₹{execution_price:.2f}. Trade alert dispatched."
         }
 
     def exit_position(self, symbol: str, account_id: Optional[str] = None) -> Dict[str, Any]:
@@ -440,7 +440,7 @@ class BrokerEngine:
                     "realized_pnl_pct": pnl_pct,
                     "reason": "Manual Square-off via Terminal"
                 })
-                whatsapp_alerter.dispatch_whatsapp(alert_text)
+                whatsapp_alerter.dispatch_whatsapp(alert_text, account_id=sess["account_id"])
             except Exception:
                 pass
 
@@ -449,7 +449,7 @@ class BrokerEngine:
                 "symbol": sym,
                 "exit_price": ltp,
                 "realized_pnl": pnl,
-                "message": f"Position {sym} squared off at ₹{ltp:.2f} (Realized PnL: ₹{pnl:+.2f}). WhatsApp alert dispatched."
+                "message": f"Position {sym} squared off at ₹{ltp:.2f} (Realized PnL: ₹{pnl:+.2f}). Trade alert dispatched."
             }
 
         # 2. Check Demat holdings (Sell CNC)
@@ -483,7 +483,7 @@ class BrokerEngine:
                     "realized_pnl_pct": pnl_pct,
                     "reason": "Demat Holding Sold via Terminal"
                 })
-                whatsapp_alerter.dispatch_whatsapp(alert_text)
+                whatsapp_alerter.dispatch_whatsapp(alert_text, account_id=sess["account_id"])
             except Exception:
                 pass
 
@@ -508,7 +508,7 @@ class BrokerEngine:
                 "symbol": sym,
                 "exit_price": ltp,
                 "realized_pnl": pnl,
-                "message": f"Demat holding {sym} sold at ₹{ltp:.2f} (Realized PnL: ₹{pnl:+.2f}). WhatsApp alert dispatched."
+                "message": f"Demat holding {sym} sold at ₹{ltp:.2f} (Realized PnL: ₹{pnl:+.2f}). Trade alert dispatched."
             }
 
         raise ValueError(f"No active position or holding found for ticker {sym}")

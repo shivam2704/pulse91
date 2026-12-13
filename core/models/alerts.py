@@ -15,3 +15,6 @@ class WhatsAppConfigPayload(BaseModel):
     phone_number: Optional[str] = ""
     webhook_url: Optional[str] = None
     alerts_enabled: Optional[bool] = True
+
+class TelegramConfigPayload(BaseModel):
+    chat_id: Optional[str] = ""

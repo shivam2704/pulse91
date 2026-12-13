@@ -297,15 +297,19 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
       }
     }
 
-    // 200-DMA (Purple) - continuous full span across entire chart
+    // 200-DMA (Purple) - shown on Daily/Intraday; hidden on Weekly so 4-year average doesn't squish candles
     if (ma200SeriesRef.current) {
-      const ma200Data = sorted
-        .filter((c) => c.ma200 != null && c.ma200 > (c.close * 0.4))
-        .map((c) => ({ time: c.time, value: c.ma200 }));
-      if (ma200Data.length > 0) {
-        ma200SeriesRef.current.setData(ma200Data);
-      } else {
+      if (timeframe === 'W') {
         ma200SeriesRef.current.setData([]);
+      } else {
+        const ma200Data = sorted
+          .filter((c) => c.ma200 != null && c.ma200 > (c.close * 0.4))
+          .map((c) => ({ time: c.time, value: c.ma200 }));
+        if (ma200Data.length > 0) {
+          ma200SeriesRef.current.setData(ma200Data);
+        } else {
+          ma200SeriesRef.current.setData([]);
+        }
       }
     }
 

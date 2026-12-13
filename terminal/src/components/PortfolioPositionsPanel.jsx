@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen } from 'lucide-react';
+import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen, ChevronUp, ChevronDown } from 'lucide-react';
 import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
 
@@ -23,6 +23,12 @@ export default function PortfolioPositionsPanel({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(null);
   const [historyFilter, setHistoryFilter] = useState('ALL'); // 'ALL' | 'BUY' | 'SELL'
+  const [activeSubTab, setActiveSubTab] = useState('HOLDINGS'); // 'HOLDINGS' | 'SURVEILLANCE' | 'HISTORY'
+  const [rosterFilter, setRosterFilter] = useState('ALL'); // 'ALL' | 'NEAR_TARGET' | 'NEAR_SL'
+  const [holdingsFilter, setHoldingsFilter] = useState('ALL'); // 'ALL' | 'PROFIT' | 'LOSS'
+  const [holdingsSort, setHoldingsSort] = useState('DEFAULT'); // 'DEFAULT' | 'PNL_DESC' | 'PNL_ASC'
+  const [showAllRoster, setShowAllRoster] = useState(false);
+  const [showAllHoldings, setShowAllHoldings] = useState(false);
 
   const fetchOrderHistory = async () => {
     setHistoryLoading(true);
@@ -93,7 +99,7 @@ export default function PortfolioPositionsPanel({
                 </span>
               </div>
               <p className="text-xs text-gray-400 mt-1">
-                Monitors high-confluence setups. Automatically enters at VCP breakout pivots, books profit at dynamic ATR Target 1, cuts loss at trailing Stop-Loss, and dispatches WhatsApp alerts.
+                Monitors high-confluence setups. Automatically enters at VCP breakout pivots, books profit at dynamic ATR Target 1, cuts loss at trailing Stop-Loss, and dispatches instant trade alerts.
               </p>
             </div>
           </div>
@@ -152,7 +158,7 @@ export default function PortfolioPositionsPanel({
             <div className="flex items-center gap-2.5">
               <PhoneCall className={`w-4 h-4 shrink-0 ${whatsAppPhone ? 'text-emerald-400' : 'text-gray-500'}`} />
               <div>
-                <span className="text-[10px] text-gray-400 font-semibold block uppercase">WhatsApp Alert Target</span>
+                <span className="text-[10px] text-gray-400 font-semibold block uppercase">Trade Alert Target</span>
                 {whatsAppPhone ? (
                   <strong className="text-emerald-400 font-mono text-xs">{whatsAppPhone}</strong>
                 ) : (
@@ -172,22 +178,89 @@ export default function PortfolioPositionsPanel({
         </div>
       </div>
 
+      {/* Sub-Tab Navigation (Holdings vs Surveillance vs Order History) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-[#1b2336] pb-3">
+        {[
+          { key: 'HOLDINGS', label: `Holdings & Positions (${holdings.length + positions.length})`, icon: ShoppingBag },
+          { key: 'SURVEILLANCE', label: `Auto-Trader Surveillance (${managed.length})`, icon: ShieldCheck },
+          { key: 'HISTORY', label: `Order History (${historyOrders.length})`, icon: BookOpen }
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isTabActive = activeSubTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveSubTab(tab.key)}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                isTabActive
+                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-sm'
+                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* 1.5 Auto-Trader Live Surveillance Roster */}
+      {activeSubTab === 'SURVEILLANCE' && (() => {
+        const isNearTarget = (m) => {
+          const ltp = m.current_ltp || m.entry_price;
+          const tgt = m.target_1 || (m.entry_price * 1.05);
+          return ltp >= tgt * 0.99;
+        };
+        const isNearSl = (m) => {
+          const ltp = m.current_ltp || m.entry_price;
+          const sl = m.stop_loss || (m.entry_price * 0.97);
+          return ltp <= sl * 1.015;
+        };
+        const nearTargetCount = managed.filter(isNearTarget).length;
+        const nearSlCount = managed.filter(isNearSl).length;
+        const filteredManaged = managed.filter((m) => {
+          if (rosterFilter === 'NEAR_TARGET') return isNearTarget(m);
+          if (rosterFilter === 'NEAR_SL') return isNearSl(m);
+          return true;
+        });
+
+        return (
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#1b2336] gap-2 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1b2336] mb-4">
           <div>
-            <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
+            <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
               <span>Auto-Trader Active Surveillance Roster</span>
               <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold">
-                {managed.length} Positions Under Live Surveillance
+                {managed.length} Positions
               </span>
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Live tick monitoring. Daemon automatically sells at Target 1 or executes ATR Stop-Loss defense.
+              Live tick monitoring. Filter by Target or Stop-Loss alerts to focus on actionable setups.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold">
+              {[
+                { key: 'ALL', label: `All (${managed.length})` },
+                { key: 'NEAR_TARGET', label: `Near Target (${nearTargetCount})` },
+                { key: 'NEAR_SL', label: `SL Alert (${nearSlCount})` }
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setRosterFilter(pill.key)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    rosterFilter === pill.key
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
             <span className={`text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${
               isActive
                 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
@@ -199,13 +272,16 @@ export default function PortfolioPositionsPanel({
           </div>
         </div>
 
-        {managed.length === 0 ? (
+        {filteredManaged.length === 0 ? (
           <div className="py-6 text-center text-gray-500 font-mono text-xs bg-[#090d16] rounded-lg border border-[#151c2d]">
-            No stocks currently under Auto-Trader surveillance. Click "Activate Auto-Trader" above to auto-sync your Demat holdings.
+            {managed.length === 0
+              ? 'No stocks currently under Auto-Trader surveillance. Click "Activate Auto-Trader" above to auto-sync your Demat holdings.'
+              : 'No positions match this filter.'}
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {managed.map((m) => {
+            {(showAllRoster ? filteredManaged : filteredManaged.slice(0, 9)).map((m) => {
               const ltp = m.current_ltp || m.entry_price;
               const pnl = m.unrealized_pnl ?? ((ltp - m.entry_price) * m.quantity);
               const pnlPct = m.unrealized_pnl_pct ?? (((ltp - m.entry_price) / (m.entry_price || 1)) * 100);
@@ -279,39 +355,117 @@ export default function PortfolioPositionsPanel({
               );
             })}
           </div>
+          {filteredManaged.length > 9 && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllRoster((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#141a29] hover:bg-[#1c253a] border border-[#222b40] text-xs font-mono text-emerald-400 transition-colors cursor-pointer"
+              >
+                {showAllRoster ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    <span>Show Top 9</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    <span>Show All {filteredManaged.length} Positions</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
+        );
+      })()}
 
       {/* 2. Demat Holdings & Open Positions (With Explicit SELL Buttons) */}
+      {activeSubTab === 'HOLDINGS' && (() => {
+        const calcHoldingPnl = (h) => {
+          const buyPrice = h.avg_buy_price ?? h.buy_price ?? 0;
+          const ltp = h.ltp ?? h.current_price ?? buyPrice;
+          return h.unrealized_pnl ?? h.pnl ?? ((ltp - buyPrice) * h.quantity);
+        };
+        const filteredHoldings = holdings
+          .filter((h) => {
+            const pnl = calcHoldingPnl(h);
+            if (holdingsFilter === 'PROFIT') return pnl >= 0;
+            if (holdingsFilter === 'LOSS') return pnl < 0;
+            return true;
+          })
+          .sort((a, b) => {
+            if (holdingsSort === 'PNL_DESC') return calcHoldingPnl(b) - calcHoldingPnl(a);
+            if (holdingsSort === 'PNL_ASC') return calcHoldingPnl(a) - calcHoldingPnl(b);
+            return 0;
+          });
+
+        return (
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
-        <div className="flex items-center justify-between pb-3 border-b border-[#1b2336] mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1b2336] mb-4">
           <div>
-            <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
+            <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
               <span>Active Portfolio & Open Positions</span>
               <span className="text-[11px] font-mono bg-[#161d2d] text-emerald-400 border border-[#222b40] px-2 py-0.5 rounded-full">
                 {holdings.length + positions.length} Open Deals
               </span>
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Live Demat tracking. Click <strong>Sell / Exit</strong> on any holding to execute square-off and dispatch WhatsApp notification.
+              Live Demat tracking. Click <strong>Sell / Exit</strong> on any holding to execute square-off and dispatch instant trade alert.
             </p>
           </div>
 
-          <div className="font-mono text-right">
-            <div className="text-[10px] text-gray-400 uppercase">Unrealized PnL</div>
-            <div className={`text-base font-bold ${
-              (demat?.total_unrealized_pnl ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
-            }`}>
-              {(demat?.total_unrealized_pnl ?? 0) >= 0 ? '+' : '-'}₹{Math.abs(demat?.total_unrealized_pnl ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <div className="flex items-center gap-3 flex-wrap shrink-0">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold">
+              {[
+                { key: 'ALL', label: 'All' },
+                { key: 'PROFIT', label: 'Profit' },
+                { key: 'LOSS', label: 'Loss' }
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setHoldingsFilter(pill.key)}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    holdingsFilter === pill.key
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={holdingsSort}
+              onChange={(e) => setHoldingsSort(e.target.value)}
+              className="bg-[#131a29] border border-[#20293d] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-gray-300 focus:outline-none focus:border-emerald-500/50 cursor-pointer"
+            >
+              <option value="DEFAULT">Sort: Default</option>
+              <option value="PNL_DESC">P&L: High → Low</option>
+              <option value="PNL_ASC">P&L: Low → High</option>
+            </select>
+            <div className="font-mono text-right">
+              <div className="text-[10px] text-gray-400 uppercase">Unrealized PnL</div>
+              <div className={`text-base font-bold ${
+                (demat?.total_unrealized_pnl ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
+              }`}>
+                {(demat?.total_unrealized_pnl ?? 0) >= 0 ? '+' : '-'}₹{Math.abs(demat?.total_unrealized_pnl ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
             </div>
           </div>
         </div>
 
-        {holdings.length === 0 && positions.length === 0 ? (
+        {filteredHoldings.length === 0 && positions.length === 0 ? (
           <div className="py-8 text-center text-gray-500 font-mono text-xs">
-            No open positions or holdings in Demat. Use 1-Click Buy or activate Auto-Trader.
+            {holdings.length === 0 && positions.length === 0
+              ? 'No open positions or holdings in Demat. Use 1-Click Buy or activate Auto-Trader.'
+              : 'No holdings match this filter.'}
           </div>
         ) : (
+          <>
           <div className="overflow-x-auto no-scrollbar">
             <table className="w-full text-left text-xs">
               <thead>
@@ -389,7 +543,7 @@ export default function PortfolioPositionsPanel({
                 })}
 
                 {/* 2. Demat Delivery Holdings */}
-                {holdings.map((h) => {
+                {(showAllHoldings ? filteredHoldings : filteredHoldings.slice(0, 12)).map((h) => {
                   const buyPrice = h.avg_buy_price ?? h.buy_price ?? 0;
                   const ltp = h.ltp ?? h.current_price ?? buyPrice;
                   const pnl = h.unrealized_pnl ?? h.pnl ?? ((ltp - buyPrice) * h.quantity);
@@ -452,10 +606,35 @@ export default function PortfolioPositionsPanel({
               </tbody>
             </table>
           </div>
+          {filteredHoldings.length > 12 && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllHoldings((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#141a29] hover:bg-[#1c253a] border border-[#222b40] text-xs font-mono text-emerald-400 transition-colors cursor-pointer"
+              >
+                {showAllHoldings ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    <span>Show Top 12</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    <span>Show All {filteredHoldings.length} Holdings</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
+        );
+      })()}
 
       {/* 3. Order & Settled Trade History (Persisted in Supabase) */}
+      {activeSubTab === 'HISTORY' && (
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-[#1b2336] mb-4 gap-3">
           <div>
@@ -623,19 +802,20 @@ export default function PortfolioPositionsPanel({
           );
         })()}
       </div>
+      )}
 
       {/* 4. Real-Time Auto-Trader Execution Logs (Only shown when Auto-Trader has events) */}
-      {logs.length > 0 && (
+      {activeSubTab === 'HISTORY' && logs.length > 0 && (
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
         <div className="flex items-center justify-between pb-3 border-b border-[#1b2336] mb-3">
           <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
-            <span>Executed Deals & WhatsApp Notification Feed</span>
+            <span>Executed Deals & Alert Notification Feed</span>
             <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
               Live Executions
             </span>
           </h3>
           <span className="text-xs text-gray-500 font-mono">
-            Every deal triggers an automated WhatsApp receipt
+            Every deal triggers an automated trade alert receipt
           </span>
         </div>
 
@@ -673,7 +853,7 @@ export default function PortfolioPositionsPanel({
                     {log.whatsapp_notified && (
                       <span className="flex items-center gap-1 text-emerald-400">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>WhatsApp Alert Sent</span>
+                        <span>Trade Alert Sent</span>
                       </span>
                     )}
                   </div>

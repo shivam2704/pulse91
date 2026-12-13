@@ -112,6 +112,17 @@ export const api = {
 
   // Alerts & Notifications
   alerts: {
+    getConfig: () => request('/api/v1/alerts/config'),
+    detectTelegram: () => request('/api/v1/alerts/telegram/detect', {
+      method: 'POST'
+    }),
+    testTelegram: () => request('/api/v1/alerts/telegram/test', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+    disconnectTelegram: () => request('/api/v1/alerts/telegram/disconnect', {
+      method: 'POST'
+    }),
     getLogs: () => request('/api/v1/alerts/logs'),
     formatWhatsApp: (symbol) => request(`/api/v1/alerts/whatsapp/format?symbol=${symbol}`, {
       method: 'POST'

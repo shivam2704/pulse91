@@ -94,18 +94,15 @@ export default function ConnectBrokerModal({
       client_id: formData.clientId,
       access_token: formData.accessToken,
       pin: formData.pin,
-      totp_secret: formData.totp,
-      account_id: `${selectedBroker.toUpperCase()}-${formData.clientId || 'USER'}`
+      totp_secret: formData.totp
     };
 
     try {
       const data = await api.demat.connectBroker(payload);
       if (data.success) {
-        setStatusMessage({ type: 'success', text: data.message });
-        setTimeout(() => {
-          onConnected(selectedBroker);
-          onClose();
-        }, 1500);
+        setStatusMessage({ type: 'success', text: `${data.message} Syncing live Demat portfolio...` });
+        await onConnected(selectedBroker);
+        onClose();
       } else {
         setStatusMessage({ type: 'error', text: data.detail || 'Authentication failed. Check your API credentials.' });
       }
@@ -120,9 +117,9 @@ export default function ConnectBrokerModal({
     setIsSubmitting(true);
     try {
       await api.demat.disconnectBroker();
-      onDisconnect();
-      setStatusMessage({ type: 'success', text: 'Disconnected broker. Returned to Sandbox mode.' });
-      setTimeout(onClose, 1000);
+      setStatusMessage({ type: 'success', text: 'Disconnected broker. Returning to Sandbox...' });
+      await onDisconnect();
+      onClose();
     } catch (e) {
       console.warn(e);
     } finally {
@@ -132,7 +129,7 @@ export default function ConnectBrokerModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#0b0f19] border border-[#1e2638] rounded-2xl w-full max-w-lg shadow-2xl p-6">
+      <div className="bg-[#0b0f19] border border-[#1e2638] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl p-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2">

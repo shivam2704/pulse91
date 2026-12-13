@@ -410,7 +410,7 @@ export default function OrderExecutionModal({
                   <span className="text-[10px] text-gray-500 font-mono">({quantity} Shares)</span>
                 </div>
                 <span className="text-[10px] text-emerald-400/80 font-mono block mt-0.5">
-                  📱 Automated WhatsApp execution receipt dispatched on fill
+                  ⚡ Instant trade alert receipt dispatched on fill
                 </span>
               </div>
 

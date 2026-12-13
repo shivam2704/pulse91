@@ -109,11 +109,11 @@ export default function HeaderNavbar({
                 ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-[#121824] hover:bg-[#1a2336] border-[#1e2638] text-gray-400 hover:text-white'
             }`}
-            title="Configure WhatsApp Trade Notifications"
+            title="Configure Trade Alerts"
           >
             <MessageSquare className={`w-3.5 h-3.5 ${whatsAppPhone ? 'text-emerald-400' : 'text-gray-400'}`} />
             <span className="hidden 2xl:inline">
-              {whatsAppPhone ? 'WhatsApp' : 'Alerts'}
+              Alerts
             </span>
           </button>
 

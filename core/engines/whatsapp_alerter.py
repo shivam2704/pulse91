@@ -1,5 +1,5 @@
 """
 Backward-compatibility shim for pulse91.core.engines.whatsapp_alerter.
-All WhatsApp alert logic is now maintained in pulse91.core.services.whatsapp.
+All alert logic (Telegram + WhatsApp) is maintained in pulse91.core.services.alerts.
 """
-from ..services.whatsapp import *
+from ..services.alerts import *

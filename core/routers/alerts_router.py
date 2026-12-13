@@ -3,25 +3,94 @@ pulse91/backend/routers/alerts_router.py
 API endpoints for WhatsApp and Webhook Trade Alerts
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from typing import Optional
 from ..services import whatsapp_alerter
+from ..services.auth_service import get_current_user_id
 from ..quant import confluence_engine
-from ..models import WhatsAppSendPayload, WhatsAppConfigPayload
+from ..models import WhatsAppSendPayload, WhatsAppConfigPayload, TelegramConfigPayload
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["WhatsApp & Webhook Alerts"])
 
 @router.get("/config")
-def get_whatsapp_config():
+def get_whatsapp_config(account_id: str = Depends(get_current_user_id)):
     """
-    Returns current active WhatsApp alert configuration.
+    Returns current active Telegram & WhatsApp alert configuration for the user.
     """
+    bot_info = whatsapp_alerter.get_telegram_bot_info()
+    bot_user = bot_info.get("username")
+    link_code = whatsapp_alerter.get_link_code(account_id)
+    tg_link = whatsapp_alerter.get_telegram_link(account_id)
+    deep_link = f"https://t.me/{bot_user}?start={link_code}" if bot_user else None
+
     return {
         "success": True,
         "phone_number": whatsapp_alerter.default_phone,
         "webhook_url": whatsapp_alerter.webhook_url,
         "is_linked": bool(whatsapp_alerter.default_phone),
+        "is_telegram_linked": bool(tg_link),
+        "telegram_username": tg_link.get("username") if tg_link else None,
+        "telegram_bot_configured": bot_info.get("configured", False),
+        "telegram_bot_username": bot_user,
+        "telegram_deep_link": deep_link,
         "recent_alerts_count": len(whatsapp_alerter.alerts_log)
+    }
+
+@router.post("/telegram/config")
+def update_telegram_config(
+    payload: TelegramConfigPayload,
+    account_id: str = Depends(get_current_user_id)
+):
+    """
+    Links or unlinks the user's Telegram Chat ID for free instant trade alerts.
+    """
+    clean_id = (payload.chat_id or "").strip()
+    if clean_id:
+        whatsapp_alerter.set_telegram_link(account_id, clean_id)
+    else:
+        whatsapp_alerter.unlink_telegram(account_id)
+    return {
+        "success": True,
+        "is_telegram_linked": bool(clean_id),
+        "message": "Telegram alerts linked!" if clean_id else "Telegram alerts unlinked."
+    }
+
+@router.post("/telegram/detect")
+def detect_telegram_chat(account_id: str = Depends(get_current_user_id)):
+    """
+    Detects and links the user's Telegram account after they tap Start on the bot deep link.
+    """
+    return whatsapp_alerter.detect_telegram_for_account(account_id)
+
+@router.post("/telegram/disconnect")
+def disconnect_telegram(account_id: str = Depends(get_current_user_id)):
+    """
+    Unlinks the user's Telegram account.
+    """
+    whatsapp_alerter.unlink_telegram(account_id)
+    return {"success": True, "is_telegram_linked": False, "message": "Telegram disconnected."}
+
+@router.post("/telegram/test")
+def send_test_telegram_alert(
+    payload: Optional[TelegramConfigPayload] = None,
+    account_id: str = Depends(get_current_user_id)
+):
+    """
+    Sends a real test institutional trade alert to the user's linked Telegram.
+    """
+    tg_link = whatsapp_alerter.get_telegram_link(account_id)
+    target_chat = (payload.chat_id if payload and payload.chat_id else None) or (tg_link.get("chat_id") if tg_link else None)
+    test_msg = """⚡ *PULSE91 QUANT TERMINAL • TEST VERIFIED*
+━━━━━━━━━━━━━━━━━━━━
+🟢 *Status:* *Telegram Alerts Connected*
+📈 *Automated Alerts Enabled:*
+• Instant Deal Fill Receipts (Buy & Sell)
+• Dynamic ATR Target 1 & Stop-Loss Triggers
+• Monday 08:00 AM Top-15 VCP Picks"""
+    res = whatsapp_alerter.send_telegram(test_msg, chat_id=target_chat, account_id=account_id)
+    return {
+        **res,
+        "preview": test_msg
     }
 
 @router.post("/config")

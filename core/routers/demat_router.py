@@ -23,7 +23,8 @@ def connect_user_broker(
     authenticates with the broker's official API, and synchronizes their Demat portfolio.
     Guarantees isolation to the user's specific account_id.
     """
-    user_account = payload.account_id or account_id
+    # Always bind live broker mode to the authenticated JWT account_id when signed in
+    user_account = account_id if not account_id.startswith("GUEST_") else (payload.account_id or account_id)
     if user_account.startswith("GUEST_"):
         raise HTTPException(
             status_code=401,
