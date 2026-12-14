@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock, ShoppingCart } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock, ShoppingCart, Briefcase } from 'lucide-react';
 import StockCandleChart from './StockCandleChart';
 import StockOrderBookPanel from './StockOrderBookPanel';
 import { api } from '../services/api';
@@ -9,6 +9,8 @@ import InfoTooltip from './InfoTooltip';
 export default function StockConfluenceCard({
   stockData,
   dematMode,
+  holding,
+  onExitPosition,
   onExecuteOrder,
   onOpenWhatsApp,
   onClose,
@@ -26,6 +28,7 @@ export default function StockConfluenceCard({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [showOrderBook, setShowOrderBook] = useState(false); // Collapsed by default
+  const [shareholding, setShareholding] = useState(null);
 
   const fetchAiThesis = async (refresh = false) => {
     if (!symbol) return;
@@ -42,7 +45,19 @@ export default function StockConfluenceCard({
   };
 
   useEffect(() => {
+    let cancelled = false;
     fetchAiThesis(false);
+    setShareholding(null);
+    if (symbol) {
+      api.scan.getShareholding(symbol)
+        .then((res) => {
+          if (!cancelled && res?.available) setShareholding(res);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [symbol]);
 
   return (
@@ -160,6 +175,42 @@ export default function StockConfluenceCard({
         </div>
       </div>
 
+      {/* Stock-Specific User Holding Bar (Shown only if user holds this stock) */}
+      {holding && (() => {
+        const qty = Number(holding.quantity || 0);
+        const avgBuy = Number(holding.avg_buy_price ?? holding.entry_price ?? 0);
+        const curPrice = Number(ltp || avgBuy);
+        const pnl = holding.unrealized_pnl != null ? Number(holding.unrealized_pnl) : (curPrice - avgBuy) * qty;
+        const pnlPct = holding.pnl_pct != null ? Number(holding.pnl_pct) : (avgBuy > 0 ? ((curPrice - avgBuy) / avgBuy) * 100 : 0);
+        const isPos = pnl >= 0;
+        return (
+          <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-lg px-3.5 py-2.5 mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
+                <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Your {dematMode === 'LIVE_DEMAT' ? 'Demat' : 'Sandbox'} Holding:</span>
+              </span>
+              <span className="font-mono text-white font-bold">{qty} Shares</span>
+              <span className="text-gray-500">•</span>
+              <span className="font-mono text-gray-300">Avg {formatINR(avgBuy)}</span>
+              <span className="text-gray-500">•</span>
+              <span className={`font-mono font-bold ${isPos ? 'text-emerald-400' : 'text-red-400'}`}>
+                P&amp;L: {isPos ? '+' : '-'}{formatINR(Math.abs(pnl))} ({isPos ? '+' : ''}{pnlPct.toFixed(2)}%)
+              </span>
+            </div>
+            {onExitPosition && (
+              <button
+                type="button"
+                onClick={() => onExitPosition(symbol)}
+                className="px-3 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold text-[11px] transition-colors self-start sm:self-auto cursor-pointer"
+              >
+                Sell / Exit
+              </button>
+            )}
+          </div>
+        );
+      })()}
+
       {/* AI Quant Thesis: Buy vs Wait against Confluence Score */}
       <div className="bg-[#0f1524] border border-emerald-500/25 rounded-lg p-3.5 mt-3 text-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1b2438]">
@@ -256,6 +307,58 @@ export default function StockConfluenceCard({
           </div>
         )}
       </div>
+
+      {/* Shareholding Pattern (Promoters, FIIs, DIIs, Public) */}
+      {shareholding?.breakdown?.length > 0 && (
+        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3.5 mt-4 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#1b2336] mb-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-white">Shareholding Pattern</span>
+              <InfoTooltip text="Quarterly ownership breakdown across Promoters, Foreign Institutional Investors (FIIs), Domestic Institutions (DIIs), and Public/Retail." />
+              {shareholding.quarter && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#161d2d] text-gray-400 border border-[#222b40]">
+                  {shareholding.quarter}
+                </span>
+              )}
+            </div>
+            {shareholding.shareholders && (
+              <span className="text-[11px] font-mono text-gray-400">
+                Shareholders: <strong className="text-gray-200">{shareholding.shareholders}</strong>
+              </span>
+            )}
+          </div>
+
+          {/* Stacked Bar */}
+          <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-[#161d2d] mb-3">
+            {shareholding.breakdown.map((item) => (
+              <div
+                key={item.label}
+                style={{ width: `${Math.max(0, item.pct)}%`, backgroundColor: item.color }}
+                title={`${item.label}: ${item.pct}%`}
+              />
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {shareholding.breakdown.map((item) => (
+              <div key={item.label} className="bg-[#131929] border border-[#1e273d] rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                  <span className="text-[11px] text-gray-300 truncate">{item.label}</span>
+                </div>
+                <div className="text-right font-mono shrink-0">
+                  <span className="font-bold text-white">{item.pct}%</span>
+                  {item.delta !== null && item.delta !== 0 && (
+                    <span className={`block text-[9px] ${item.delta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                      {item.delta > 0 ? '+' : ''}{item.delta}% QoQ
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 5-Pillar Scorecard Grid */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mt-4 text-xs">

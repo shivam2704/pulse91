@@ -23,12 +23,14 @@ load_dotenv(dotenv_path=ENV_FILE)
 logger = logging.getLogger("pulse91.llm")
 
 CACHE_TTL_SECONDS = 900  # 15-minute cache per stock symbol
+IPO_ANALYSIS_TTL_SECONDS = 3600  # 1-hour cache per open IPO
 
 
 class LLMQuantAnalyst:
     def __init__(self):
         self._explain_cache: Dict[str, Dict[str, Any]] = {}
         self._market_brief_cache: Optional[Dict[str, Any]] = None
+        self._ipo_analysis_cache: Dict[str, Dict[str, Any]] = {}
 
     def _build_public_telemetry(self, evaluation: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -361,6 +363,170 @@ class LLMQuantAnalyst:
             "cached": False,
         }
         self._market_brief_cache = {"data": payload, "timestamp": now}
+        return payload
+
+    def _run_gemini_grounded_ipo(self, prompt: str, required_keys: tuple):
+        """
+        Uses Gemini 2.0 Flash with Google Search Grounding to fetch verified public
+        RHP/DRHP company financials (Revenue, PAT, P/E, RoNW) without hallucination.
+        """
+        gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+        if not gemini_key:
+            return None, [], None
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "tools": [{"google_search": {}}],
+                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 500},
+            }
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+
+            cand = (data.get("candidates") or [{}])[0]
+            raw_text = ((cand.get("content") or {}).get("parts") or [{}])[0].get("text", "")
+            cleaned = raw_text.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.strip("`")
+                if cleaned.startswith("json"):
+                    cleaned = cleaned[4:].strip()
+            # Extract JSON object if wrapped in prose
+            start_idx = cleaned.find("{")
+            end_idx = cleaned.rfind("}")
+            if start_idx != -1 and end_idx > start_idx:
+                cleaned = cleaned[start_idx : end_idx + 1]
+
+            parsed = json.loads(cleaned)
+            if not all(k in parsed for k in required_keys):
+                return None, [], None
+            sanitized = {k: str(parsed[k])[:360] for k in required_keys}
+
+            sources = []
+            seen_urls = set()
+            chunks = ((cand.get("groundingMetadata") or {}).get("groundingChunks") or [])
+            for ch in chunks:
+                web = ch.get("web") or {}
+                u = (web.get("uri") or "").strip()
+                t = (web.get("title") or "").strip()
+                if u and u not in seen_urls:
+                    seen_urls.add(u)
+                    sources.append({"title": t[:60] or "Source", "url": u})
+                    if len(sources) >= 3:
+                        break
+            return sanitized, sources, "Gemini 2.0 Flash (Search Grounded)"
+        except Exception as e:
+            logger.warning(f"Gemini grounded IPO fallback: {e}")
+            return None, [], None
+
+    def analyze_open_ipo(self, ipo: Dict[str, Any], force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Generates an institutional-grade analysis for a currently OPEN NSE IPO
+        combining NSE /api/ipo-detail QIB/NII/Retail book with Search-Grounded RHP financials.
+        Cached for 1 hour per IPO key (bounded to 100 entries).
+        """
+        cache_key = (ipo.get("symbol") or ipo.get("company_name") or "UNKNOWN").upper()
+        now = time.time()
+        cached_entry = self._ipo_analysis_cache.get(cache_key)
+        if not force_refresh and cached_entry and (now - cached_entry["timestamp"]) < IPO_ANALYSIS_TTL_SECONDS:
+            return {**cached_entry["data"], "cached": True}
+
+        telemetry = {
+            "company_name": ipo.get("company_name"),
+            "symbol": ipo.get("symbol"),
+            "board": ipo.get("board"),
+            "price_band": ipo.get("price_band"),
+            "offer_dates": f"{ipo.get('start_date', '')} to {ipo.get('end_date', '')}".strip(),
+            "issue_type": ipo.get("issue_type"),
+            "lot_size": ipo.get("lot_size"),
+            "issue_size_detail": ipo.get("issue_size_detail"),
+            "total_subscription_x": ipo.get("subscription_x"),
+            "qib_subscription_x": ipo.get("qib_x"),
+            "nii_subscription_x": ipo.get("nii_x"),
+            "retail_subscription_x": ipo.get("retail_x"),
+            "fii_shares_bid": ipo.get("fii_bids"),
+            "dii_shares_bid": ipo.get("dii_bids"),
+            "mutual_fund_shares_bid": ipo.get("mf_bids"),
+            "demand_verdict": ipo.get("demand_verdict"),
+        }
+
+        keys = ("verdict", "financials_summary", "demand_signal", "key_risk", "takeaway")
+        grounded_prompt = (
+            f"You are an Indian primary-market (IPO) institutional analyst for Pulse91. "
+            f"Use Google Search to look up the verified RHP/DRHP financials and valuation for the Indian IPO '{ipo.get('company_name')}' "
+            f"(Symbol: {ipo.get('symbol') or 'N/A'}, Price Band: {ipo.get('price_band')}), and combine them with the live NSE book telemetry below.\n"
+            "STRICT RULE: Only cite Revenue, PAT/Profit, P/E, RoNW, Debt, or Issue Size (₹ Cr) that you directly verify from search results or the telemetry below. "
+            "If a financial metric is not verified, state 'Not reported in verified filings' — NEVER guess.\n\n"
+            f"Live NSE Book Telemetry:\n{json.dumps(telemetry, indent=2)}\n\n"
+            "Respond ONLY with valid JSON (no markdown fences) with these exact 5 keys:\n"
+            '{\n'
+            '  "verdict": "STRONG BUY / APPLY" or "APPLY (LISTING / SELECTIVE)" or "WAIT / AVOID",\n'
+            '  "financials_summary": "1-2 concise sentences summarizing verified Revenue/PAT growth, P/E valuation at upper band, and Fresh vs OFS split",\n'
+            '  "demand_signal": "1 concise sentence interpreting live NSE QIB/NII/Retail and FII/MF participation",\n'
+            '  "key_risk": "1 concise sentence citing valuation, OFS overhang, debt/margin risk, or SME liquidity",\n'
+            '  "takeaway": "1 concise actionable sentence for retail/HNI applicants"\n'
+            '}'
+        )
+
+        parsed, sources, provider = self._run_gemini_grounded_ipo(grounded_prompt, keys)
+
+        if not parsed:
+            sources = []
+            no_guess_prompt = (
+                "You are an Indian primary-market (IPO) institutional analyst for Pulse91. "
+                "Analyze ONLY the live NSE open IPO book telemetry below. Do NOT invent Revenue, PAT, P/E, or GMP numbers not present in the telemetry.\n\n"
+                f"Open IPO Telemetry:\n{json.dumps(telemetry, indent=2)}\n\n"
+                "Respond ONLY with valid JSON (no markdown fences) with these exact 4 keys:\n"
+                '{\n'
+                '  "verdict": "STRONG DEMAND" or "MODERATE / SELECTIVE" or "WAIT / AVOID",\n'
+                '  "demand_signal": "1 concise sentence interpreting live subscription (total/QIB/FII/MF/NII/retail) and board type",\n'
+                '  "key_risk": "1 concise sentence citing liquidity/SME risk, OFS overhang, or post-listing volatility",\n'
+                '  "takeaway": "1 concise actionable sentence for retail/HNI applicants before the issue closes"\n'
+                '}'
+            )
+            cascade_keys = ("verdict", "demand_signal", "key_risk", "takeaway")
+            parsed, provider = self._run_llm_cascade(no_guess_prompt, cascade_keys)
+
+        if not parsed:
+            sub = ipo.get("subscription_x")
+            qib = ipo.get("qib_x")
+            board = ipo.get("board") or "Mainboard"
+            band = ipo.get("price_band") or "TBA"
+            if (qib is not None and qib >= 5.0) or (sub is not None and sub >= 5.0):
+                verdict = "STRONG DEMAND"
+            elif sub is not None and sub >= 1.5:
+                verdict = "MODERATE / SELECTIVE"
+            else:
+                verdict = "WAIT / AVOID"
+
+            sub_text = f"{sub}x overall" if sub is not None else "early/live"
+            qib_text = f" with QIB at {qib}x" if qib is not None else ""
+            parsed = {
+                "verdict": verdict,
+                "demand_signal": f"{ipo.get('company_name')} ({board}, {band}) shows {sub_text} subscription{qib_text}.",
+                "key_risk": (
+                    "SME issues carry higher post-listing illiquidity and wider circuit swings."
+                    if board == "SME"
+                    else "Watch final-day QIB institutional participation and OFS component before committing capital."
+                ),
+                "takeaway": (
+                    "Strong institutional/overall traction; review RHP valuation before applying."
+                    if (qib is not None and qib >= 5.0) or (sub is not None and sub >= 3.0)
+                    else "Track institutional QIB build-up closer to issue close before deciding."
+                ),
+            }
+
+        payload = {
+            **parsed,
+            "sources": sources,
+            "provider": provider,
+            "cached": False,
+        }
+        if len(self._ipo_analysis_cache) >= 100:
+            oldest_key = min(self._ipo_analysis_cache, key=lambda k: self._ipo_analysis_cache[k]["timestamp"])
+            self._ipo_analysis_cache.pop(oldest_key, None)
+        self._ipo_analysis_cache[cache_key] = {"data": payload, "timestamp": now}
         return payload
 
 

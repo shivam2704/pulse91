@@ -4,6 +4,7 @@ API endpoints for On-Demand Index Scanning, Monday 8 AM Scan, and Single-Stock D
 """
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 from typing import Optional
 from ..quant import index_scanner_engine, confluence_engine
 from ..services import market_data_engine
@@ -162,6 +163,50 @@ def get_recent_ipos(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"IPO scan failed: {str(e)}")
 
+@router.get("/ipos/live")
+def get_open_and_upcoming_ipos(refresh: bool = False):
+    """
+    Fetches live Open and Upcoming IPOs from NSE (15m Open / 24h Upcoming cache with graceful fallback).
+    """
+    from ..services.ipo_service import ipo_tracker_service
+    data = ipo_tracker_service.fetch_open_and_upcoming_ipos(force_refresh=refresh)
+    return {"success": True, **data}
+
+
+class OpenIpoAnalyzeRequest(BaseModel):
+    symbol: Optional[str] = None
+    company_name: str
+    refresh: bool = False
+
+
+@router.post("/ipos/analyze")
+def analyze_open_ipo(req: OpenIpoAnalyzeRequest):
+    """
+    Generates an institutional demand & risk analysis for a currently OPEN NSE IPO
+    using server-verified live NSE subscription & issue telemetry.
+    """
+    from ..services.ipo_service import ipo_tracker_service
+    from ..services import llm_service
+
+    live_data = ipo_tracker_service.fetch_open_and_upcoming_ipos(force_refresh=False)
+    open_list = live_data.get("open") or []
+    target_sym = (req.symbol or "").strip().upper()
+    target_name = req.company_name.strip().upper()
+
+    matched = next(
+        (
+            item for item in open_list
+            if (target_sym and (item.get("symbol") or "").upper() == target_sym)
+            or (item.get("company_name") or "").strip().upper() == target_name
+        ),
+        None,
+    )
+    if not matched:
+        raise HTTPException(status_code=404, detail="Open IPO not found in live NSE schedule.")
+
+    analysis = llm_service.analyze_open_ipo(matched, force_refresh=req.refresh)
+    return {"success": True, **analysis}
+
 @router.get("/stock/{symbol}")
 def evaluate_single_stock(symbol: str):
     """
@@ -189,6 +234,17 @@ def get_stock_candles(symbol: str, timeframe: str = "D", count: Optional[int] = 
         raise HTTPException(status_code=404, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.get("/shareholding/{symbol}")
+def get_stock_shareholding(symbol: str):
+    """
+    Returns latest quarterly shareholding pattern (Promoters, FIIs, DIIs, Public) for an NSE stock.
+    """
+    try:
+        data = market_data_engine.get_shareholding_pattern(symbol)
+        return {"success": True, **data}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Shareholding lookup failed: {str(e)}")
 
 @router.get("/explain/{symbol}")
 def explain_stock_confluence(symbol: str, refresh: bool = False):

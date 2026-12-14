@@ -213,7 +213,7 @@ export default function App() {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'TICK_UPDATE') {
-            if (msg.market) setMarket(msg.market);
+            if (msg.market) setMarket((prev) => ({ ...prev, ...msg.market }));
           }
         } catch (e) {}
       };
@@ -242,6 +242,9 @@ export default function App() {
             nifty_50_ema: json.market.nifty_50_ema,
             adx_14: json.market.adx_14,
             regime_status: json.market.regime_status,
+            advances: json.market.advances,
+            declines: json.market.declines,
+            advance_decline_ratio: json.market.advance_decline_ratio,
             is_market_open: json.market.is_market_open,
             session_status: json.market.session_status
           });
@@ -652,20 +655,56 @@ export default function App() {
                 <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
                 AI Market Pulse
               </span>
-              {marketBrief?.regime_badge && (
-                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                  marketBrief.regime_badge === 'BULLISH'
-                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                    : marketBrief.regime_badge === 'DEFENSIVE'
-                    ? 'bg-red-500/15 text-red-400 border border-red-500/30'
-                    : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                }`}>
-                  {marketBrief.regime_badge}
-                </span>
-              )}
-              <span className="text-[11px] text-gray-400 hidden sm:inline">
-                {marketBrief?.market_tone || 'Click to view daily Dalal Street macro, FII/DII flow & sector leadership brief'}
-              </span>
+              {(() => {
+                const badge = marketBrief?.regime_badge || market?.regime_status || market?.regime;
+                if (!badge) return null;
+                const upper = String(badge).toUpperCase();
+                const isBull = upper.includes('BULL') || upper.includes('RISK_ON');
+                const isBear = upper.includes('DEFENSIVE') || upper.includes('RISK_OFF') || upper.includes('BEAR');
+                return (
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                    isBull
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      : isBear
+                      ? 'bg-red-500/15 text-red-400 border border-red-500/30'
+                      : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                  }`}>
+                    {badge}
+                  </span>
+                );
+              })()}
+              <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-gray-400">
+                {(() => {
+                  const netFlow = market?.fii_dii_net_flow_cr ?? market?.fii_dii_cr;
+                  const adv = market?.advances;
+                  const dec = market?.declines;
+                  const hasFlow = netFlow !== undefined && netFlow !== null;
+                  const hasBreadth = adv !== undefined && dec !== undefined && (adv > 0 || dec > 0);
+                  if (!hasFlow && !hasBreadth) {
+                    return <span>{marketBrief?.market_tone || 'Dalal Street macro, FII/DII flow & sector leadership brief'}</span>;
+                  }
+                  return (
+                    <>
+                      {hasFlow && (
+                        <span className="px-2 py-0.5 rounded bg-[#111827] border border-[#1e293b] text-gray-300">
+                          FII/DII Net:{' '}
+                          <span className={Number(netFlow) >= 0 ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
+                            {Number(netFlow) >= 0 ? '+' : ''}₹{Number(netFlow).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr
+                          </span>
+                        </span>
+                      )}
+                      {hasBreadth && (
+                        <span className="px-2 py-0.5 rounded bg-[#111827] border border-[#1e293b] text-gray-300">
+                          NSE Breadth:{' '}
+                          <span className="text-emerald-400 font-semibold">{adv}↑</span>
+                          <span className="text-gray-500 mx-1">/</span>
+                          <span className="text-red-400 font-semibold">{dec}↓</span>
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-gray-400 font-mono shrink-0">
               <span className="hidden md:inline">{isBriefOpen ? 'Collapse' : 'Read Brief'}</span>
@@ -749,7 +788,6 @@ export default function App() {
                   {indexScanResult.index_name}
                 </span>
               )}
-              {isScanningIndex && <RefreshCw className="w-3 h-3 animate-spin text-emerald-400 ml-1 shrink-0" />}
             </button>
 
             <button
@@ -780,16 +818,17 @@ export default function App() {
               }`}
             >
               <Rocket className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="sm:hidden">IPOs (1Y)</span>
-              <span className="hidden sm:inline">Recent IPOs (1Y)</span>
-              {isLoadingIpos && <RefreshCw className="w-3 h-3 animate-spin text-emerald-400 ml-0.5 shrink-0" />}
+              <span className="sm:hidden">IPOs</span>
+              <span className="hidden sm:inline">IPO Tracker</span>
             </button>
           </div>
 
-          <div className="text-xs text-gray-400 font-mono hidden sm:flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Click any stock row to open full TradingView Candlestick Chart</span>
-          </div>
+          {(activeMainTab === 'MONDAY_WATCHLIST' || activeMainTab === 'INDEX_SCAN' || activeMainTab === 'RECENT_IPOS') && (
+            <div className="text-[11px] text-emerald-400/90 font-mono hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>Live NSE Feed</span>
+            </div>
+          )}
         </div>
 
         {/* 1. Monday 08:00 AM Top 15 Master Watchlist (Full Width, Crisp & Spacious) */}
@@ -928,6 +967,12 @@ export default function App() {
             <StockConfluenceCard
               stockData={selectedStock}
               dematMode={demat?.mode}
+              holding={
+                demat?.holdings?.find((h) => h.symbol === selectedStock.symbol) ||
+                demat?.positions?.find((p) => p.symbol === selectedStock.symbol) ||
+                null
+              }
+              onExitPosition={handleExitPosition}
               onExecuteOrder={(stock) => {
                 setOrderModalStock(stock);
                 setIsOrderModalOpen(true);

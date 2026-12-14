@@ -825,5 +825,108 @@ class MarketDataEngine:
             "pat_growth_yoy": meta["pat_growth"]
         }
 
+    def get_shareholding_pattern(self, symbol: str) -> Dict[str, Any]:
+        """
+        Fetches latest quarterly Indian shareholding breakdown (Promoters, FIIs, DIIs, Public, Govt)
+        with a 24-hour bounded cache (max 300 symbols) and 5s outbound timeout.
+        """
+        import re
+        import httpx
+
+        sym = symbol.strip().upper()
+        cache = getattr(self, "_shareholding_cache", None)
+        if cache is None:
+            cache = {}
+            self._shareholding_cache = cache
+
+        now = time.time()
+        cached = cache.get(sym)
+        if cached and (now - cached["_ts"]) < 86400:
+            return cached["data"]
+
+        result: Dict[str, Any] = {
+            "symbol": sym,
+            "available": False,
+            "quarter": None,
+            "breakdown": [],
+            "shareholders": None,
+        }
+
+        try:
+            with httpx.Client(
+                headers={"User-Agent": "Mozilla/5.0 (compatible; Pulse91/1.0)"},
+                timeout=5.0,
+                follow_redirects=True,
+            ) as client:
+                for suffix in ("consolidated/", ""):
+                    res = client.get(f"https://www.screener.in/company/{sym}/{suffix}")
+                    if res.status_code != 200 or 'id="shareholding"' not in res.text:
+                        continue
+                    sec = res.text.split('id="shareholding"', 1)[1].split("</section>", 1)[0]
+                    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", sec, re.S)
+                    if not rows:
+                        continue
+
+                    headers = [
+                        re.sub(r"<[^>]+>", "", c).replace("&nbsp;", " ").strip()
+                        for c in re.findall(r"<th[^>]*>(.*?)</th>", rows[0], re.S)
+                    ]
+                    latest_q = headers[-1] if len(headers) >= 2 else None
+
+                    color_map = {
+                        "Promoters": "#10b981",
+                        "FIIs": "#06b6d4",
+                        "DIIs": "#3b82f6",
+                        "Public": "#f59e0b",
+                        "Government": "#a855f7",
+                    }
+                    breakdown = []
+                    seen_labels = set()
+                    shareholders = None
+
+                    for row in rows[1:]:
+                        cells = [
+                            re.sub(r"<[^>]+>", "", c).replace("&nbsp;", " ").replace("+", "").strip()
+                            for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)
+                        ]
+                        if len(cells) < 2 or not cells[0]:
+                            continue
+                        label = cells[0]
+                        if "Shareholders" in label and not shareholders:
+                            shareholders = cells[-1]
+                            continue
+                        if label in color_map and label not in seen_labels:
+                            seen_labels.add(label)
+                            try:
+                                latest_val = float(cells[-1].replace("%", "").strip())
+                                prev_val = float(cells[-2].replace("%", "").strip()) if len(cells) >= 3 and cells[-2].replace("%", "").replace(".", "").replace("-", "").isdigit() else None
+                                delta = round(latest_val - prev_val, 2) if prev_val is not None else None
+                                breakdown.append({
+                                    "label": label,
+                                    "pct": round(latest_val, 2),
+                                    "delta": delta,
+                                    "color": color_map[label],
+                                })
+                            except ValueError:
+                                continue
+
+                    if breakdown:
+                        result = {
+                            "symbol": sym,
+                            "available": True,
+                            "quarter": latest_q,
+                            "breakdown": breakdown,
+                            "shareholders": shareholders,
+                        }
+                        break
+        except Exception:
+            pass
+
+        if len(cache) >= 300:
+            oldest_key = next(iter(cache))
+            cache.pop(oldest_key, None)
+        cache[sym] = {"_ts": now, "data": result}
+        return result
+
 # Global singleton
 market_data_engine = MarketDataEngine()

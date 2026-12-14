@@ -58,6 +58,11 @@ export const api = {
       if (refresh) params.append('refresh', 'true');
       return request(`/api/v1/scan/ipos?${params.toString()}`);
     },
+    getOpenUpcomingIpos: (refresh = false) => request(`/api/v1/scan/ipos/live${refresh ? '?refresh=true' : ''}`),
+    analyzeOpenIpo: (payload) => request('/api/v1/scan/ipos/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
     scanIndex: (indexKey, limit = null, refresh = false) => {
       const params = new URLSearchParams();
       params.append('index_key', indexKey);
@@ -66,6 +71,7 @@ export const api = {
       return request(`/api/v1/scan/index?${params.toString()}`);
     },
     getStockDeepDive: (symbol) => request(`/api/v1/scan/stock/${symbol}`),
+    getShareholding: (symbol) => request(`/api/v1/scan/shareholding/${symbol}`),
     explainStock: (symbol, refresh = false) => request(`/api/v1/scan/explain/${symbol}${refresh ? '?refresh=true' : ''}`),
     getMarketBrief: (refresh = false) => request(`/api/v1/scan/market-brief${refresh ? '?refresh=true' : ''}`),
     getCandles: (symbol, timeframe = 'D', count = null) => {
