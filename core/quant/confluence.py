@@ -97,6 +97,7 @@ class ConfluenceEngine:
         # Multi-month returns for dynamic Relative Strength vs NIFTY 50
         # For newly listed IPOs (< 63 bars), measure return since listing day
         bars_count = len(closes)
+        day_change_pct = round(((ltp - closes[-2]) / closes[-2]) * 100, 2) if bars_count >= 2 and closes[-2] > 0 else 0.0
         if bars_count >= 63 and closes[-63] > 0:
             ret_63d = round(((closes[-1] - closes[-63]) / closes[-63]) * 100, 2)
         elif bars_count >= 2 and closes[0] > 0:
@@ -119,6 +120,7 @@ class ConfluenceEngine:
             "up_down_vol_ratio": up_down_vol_ratio,
             "ret_63d": ret_63d,
             "ret_126d": ret_126d,
+            "day_change_pct": day_change_pct,
             "bars_count": bars_count
         }
 
@@ -209,6 +211,7 @@ class ConfluenceEngine:
             "company_name": profile["name"],
             "sector": profile["sector"],
             "ltp": ltp,
+            "day_change_pct": indicators.get("day_change_pct", 0.0),
             "confluence_score": total_score,
             "verdict": verdict,
             "action_badge": action_badge,

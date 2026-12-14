@@ -14,8 +14,20 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      (function() {
+        try {
+          var t = localStorage.getItem('pulse91_theme');
+          if (t === 'light' || t === 'dark') {
+            document.documentElement.setAttribute('data-theme', t);
+          } else {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#080b11] text-gray-100 font-sans antialiased overflow-x-hidden selection:bg-emerald-900 selection:text-emerald-100">
+  <body class="font-sans antialiased overflow-x-hidden selection:bg-emerald-900 selection:text-emerald-100">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

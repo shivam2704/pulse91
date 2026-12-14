@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Rocket, RefreshCw, Calendar, Flame, Sparkles } from 'lucide-react';
 import ScannerTable from './ScannerTable';
 import InfoTooltip from './InfoTooltip';
@@ -8,16 +8,18 @@ export default function RecentIposPanel({
   ipoData,
   ipoDays,
   isLoading,
+  liveIpos,
+  isLoadingLive,
+  ipoSubTab,
+  onChangeSubTab,
   searchQuery,
   selectedSymbol,
   onChangeDays,
   onRefresh,
+  onRefreshLive,
   onSelectStock,
   onBuyStock
 }) {
-  const [ipoSubTab, setIpoSubTab] = useState('LISTED'); // 'LISTED' | 'OPEN' | 'UPCOMING'
-  const [liveIpos, setLiveIpos] = useState({ open: [], upcoming: [], source_available: true });
-  const [isLoadingLive, setIsLoadingLive] = useState(false);
   const [ipoAnalyses, setIpoAnalyses] = useState({});
   const [analyzingKey, setAnalyzingKey] = useState(null);
 
@@ -50,28 +52,6 @@ export default function RecentIposPanel({
     }
   };
 
-  const fetchLiveIpos = async (refresh = false) => {
-    setIsLoadingLive(true);
-    try {
-      const res = await api.scan.getOpenUpcomingIpos(refresh);
-      if (res) {
-        setLiveIpos({
-          open: res.open || [],
-          upcoming: res.upcoming || [],
-          source_available: res.source_available !== false
-        });
-      }
-    } catch {
-      setLiveIpos((prev) => ({ ...prev, source_available: false }));
-    } finally {
-      setIsLoadingLive(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLiveIpos(false);
-  }, []);
-
   const rankings = ipoData?.rankings || [];
   const q = (searchQuery || '').toLowerCase().trim();
   const filterByQuery = (list) =>
@@ -99,7 +79,7 @@ export default function RecentIposPanel({
     if (ipoSubTab === 'LISTED') {
       onRefresh();
     } else {
-      fetchLiveIpos(true);
+      onRefreshLive();
     }
   };
 
@@ -143,8 +123,8 @@ export default function RecentIposPanel({
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setIpoSubTab(tab.key)}
-                className={`px-2.5 py-1 rounded-md border transition-all whitespace-nowrap cursor-pointer ${
+                onClick={() => onChangeSubTab(tab.key)}
+                className={`p91-interactive px-2.5 py-1 rounded-md border whitespace-nowrap cursor-pointer ${
                   ipoSubTab === tab.key
                     ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
                     : 'border-transparent text-gray-400 hover:text-white'
@@ -162,7 +142,7 @@ export default function RecentIposPanel({
                   key={w.days}
                   type="button"
                   onClick={() => onChangeDays(w.days)}
-                  className={`px-2 py-1 rounded-md border transition-all cursor-pointer ${
+                  className={`p91-interactive px-2 py-1 rounded-md border cursor-pointer ${
                     ipoDays === w.days
                       ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
                       : 'border-transparent text-gray-400 hover:text-white'
@@ -178,7 +158,7 @@ export default function RecentIposPanel({
             type="button"
             onClick={handleActiveRefresh}
             disabled={activeBusy}
-            className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors cursor-pointer disabled:cursor-wait whitespace-nowrap"
+            className="p91-interactive flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 cursor-pointer disabled:cursor-wait whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${activeBusy ? 'animate-spin text-emerald-400' : ''}`} />
             <span>Re-run Scan</span>
@@ -250,7 +230,13 @@ export default function RecentIposPanel({
                     </div>
                   </div>
                   {ipoSubTab === 'OPEN' && item.subscription_x != null && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-bold shrink-0">
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-mono text-[11px] font-bold shrink-0 border ${
+                      item.subscription_x >= 3
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        : item.subscription_x >= 1
+                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                        : 'bg-red-500/15 border-red-500/30 text-red-300'
+                    }`}>
                       <Flame className="w-3 h-3" />
                       {item.subscription_x}x
                     </span>
@@ -318,7 +304,7 @@ export default function RecentIposPanel({
                         type="button"
                         onClick={() => handleAnalyzeOpenIpo(item)}
                         disabled={isBusy}
-                        className="w-full py-1.5 px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                        className="p91-interactive w-full py-1.5 px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                       >
                         {isBusy ? (
                           <>

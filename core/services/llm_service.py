@@ -237,6 +237,9 @@ class LLMQuantAnalyst:
             "cached": False,
             "privacy_note": "Public quant telemetry only. Your Demat funds & orders are never shared with AI.",
         }
+        if len(self._explain_cache) >= 200:
+            oldest_key = min(self._explain_cache, key=lambda k: self._explain_cache[k]["timestamp"])
+            self._explain_cache.pop(oldest_key, None)
         self._explain_cache[sym] = {"data": payload, "timestamp": now}
         return payload
 

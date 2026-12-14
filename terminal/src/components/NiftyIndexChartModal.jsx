@@ -99,7 +99,7 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
             <div className="border-l border-[#1e2638] pl-3">
               <span className="text-gray-500 text-[11px] mr-1.5">Regime:</span>
               <span className="font-mono font-semibold text-white">
-                {formatHorizon(market?.regime_status ?? 'BULLISH_TRENDING')}
+                {formatHorizon(market?.regime_status || market?.regime || 'BULLISH_TRENDING')}
               </span>
             </div>
           </div>

@@ -10,7 +10,9 @@ export default function MondayTop15Panel({
   onOpenOrder,
   onRefreshMonday,
   isRefreshing,
-  selectedSymbol
+  selectedSymbol,
+  isSandbox = true,
+  isMarketOpen = true
 }) {
   const allPicks = mondayData?.picks || [];
   const picks = allPicks.filter(p => {
@@ -22,50 +24,61 @@ export default function MondayTop15Panel({
       p.sector?.toLowerCase().includes(q)
     );
   });
-  const topSectors = mondayData?.top_outperforming_sectors || [];
+  const rawSectors = mondayData?.top_outperforming_sectors || [];
+  const topSectors = rawSectors.filter((s) => !String(s).toLowerCase().startsWith('diversified'));
+  const generatedLabel = (() => {
+    const rawTs = mondayData?.generated_at || mondayData?.timestamp || mondayData?.scan_time;
+    if (rawTs) {
+      const d = new Date(rawTs);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleString('en-IN', {
+          weekday: 'short',
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }) + ' IST';
+      }
+      return String(rawTs);
+    }
+    return mondayData?.picks?.length ? 'Mon 08:00 IST' : null;
+  })();
 
   return (
-    <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 mb-6">
-      {/* Header bar */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-[#1b2336]">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <Calendar className="w-4 h-4" />
+    <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 sm:p-4 mb-4">
+      {/* Compact Header bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1b2336]">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <Calendar className="w-4 h-4 text-blue-400 shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
+            Monday 08:00 AM Master Watchlist
+          </h2>
+          <span className="text-[11px] font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-full font-semibold">
+            Top 15
+          </span>
+          {generatedLabel && (
+            <span className="text-[11px] font-mono bg-[#121724] border border-[#1d2638] text-gray-400 px-2 py-0.5 rounded-full">
+              Generated {generatedLabel}
             </span>
-            <h2 className="text-base font-bold text-white tracking-tight">
-              Monday 08:00 AM Master Weekly Watchlist
-            </h2>
-            <span className="text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
-              Top 15 Filtered Setups
+          )}
+          {topSectors.length > 0 && (
+            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] text-gray-400 pl-2 border-l border-[#1d2638]">
+              <span className="font-medium">Leaders:</span>
+              <span className="text-emerald-400 font-medium">{topSectors.join(' • ')}</span>
             </span>
-          </div>
-          <p className="text-xs text-gray-400 mt-1">
-            Generated via 5-Pillar Confluence Engine across Nifty 500. Rejecting 95% low-probability noise.
-          </p>
+          )}
         </div>
 
-        {/* Outperforming Sectors & Refresh */}
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-2 text-xs text-gray-400 bg-[#121724] px-3 py-1.5 rounded-lg border border-[#1d2638]">
-            <span className="font-semibold text-gray-300">Leading Sectors:</span>
-            {topSectors.map((sec, i) => (
-              <span key={i} className="text-emerald-400 font-medium">
-                {sec}{i < topSectors.length - 1 ? ' • ' : ''}
-              </span>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={onRefreshMonday}
-            disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
-            <span>{isRefreshing ? 'Scanning...' : 'Re-run Scan'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onRefreshMonday}
+          disabled={isRefreshing}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+          <span>{isRefreshing ? 'Scanning...' : 'Re-run Scan'}</span>
+        </button>
       </div>
 
       {/* Top 15 Table */}
@@ -80,6 +93,8 @@ export default function MondayTop15Panel({
             : 'No Monday Top 15 setups loaded yet.'
         }
         useWeeklyRank={true}
+        isSandbox={isSandbox}
+        isMarketOpen={isMarketOpen}
       />
     </div>
   );

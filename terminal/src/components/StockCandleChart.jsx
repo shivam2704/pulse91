@@ -64,34 +64,42 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
     }
 
     try {
+      const getChartThemeOptions = () => {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        return {
+          layout: {
+            background: { type: ColorType.Solid, color: isLight ? '#EEF2F8' : '#0b1120' },
+            textColor: isLight ? '#334155' : '#94a3b8',
+            fontSize: 11,
+            fontFamily: 'JetBrains Mono, monospace, -apple-system'
+          },
+          grid: {
+            vertLines: { color: isLight ? 'rgba(148, 163, 184, 0.30)' : 'rgba(51, 65, 85, 0.35)', style: 1 },
+            horzLines: { color: isLight ? 'rgba(148, 163, 184, 0.30)' : 'rgba(51, 65, 85, 0.35)', style: 1 }
+          },
+          timeScale: {
+            borderColor: isLight ? '#cbd5e1' : '#1e293b',
+            timeVisible: true,
+            secondsVisible: false,
+            rightOffset: 10
+          },
+          rightPriceScale: {
+            borderColor: isLight ? '#cbd5e1' : '#1e293b',
+            autoScale: true,
+            scaleMargins: {
+              top: 0.08,
+              bottom: 0.22 // Leave bottom 22% empty for volume subpanel
+            }
+          }
+        };
+      };
+
+      const chartOpts = getChartThemeOptions();
       const chart = createChart(container, {
-        layout: {
-          background: { type: ColorType.Solid, color: '#090d16' },
-          textColor: '#64748b',
-          fontSize: 11,
-          fontFamily: 'JetBrains Mono, monospace, -apple-system'
-        },
-        grid: {
-          vertLines: { color: 'rgba(30, 41, 59, 0.4)', style: 1 },
-          horzLines: { color: 'rgba(30, 41, 59, 0.4)', style: 1 }
-        },
+        ...chartOpts,
         crosshair: {
           vertLine: { color: '#38bdf8', width: 1, style: 2, labelBackgroundColor: '#0284c7' },
           horzLine: { color: '#38bdf8', width: 1, style: 2, labelBackgroundColor: '#0284c7' }
-        },
-        timeScale: {
-          borderColor: '#1e293b',
-          timeVisible: true,
-          secondsVisible: false,
-          rightOffset: 10
-        },
-        rightPriceScale: {
-          borderColor: '#1e293b',
-          autoScale: true,
-          scaleMargins: {
-            top: 0.08,
-            bottom: 0.22 // Leave bottom 22% empty for volume subpanel
-          }
         },
         width: container.clientWidth || 600,
         height: 380
@@ -224,9 +232,23 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
         resizeObserver.observe(container);
       }
 
+      let themeObserver = null;
+      if (typeof MutationObserver !== 'undefined') {
+        themeObserver = new MutationObserver(() => {
+          if (chartRef.current) {
+            chartRef.current.applyOptions(getChartThemeOptions());
+          }
+        });
+        themeObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme']
+        });
+      }
+
       return () => {
         window.removeEventListener('resize', handleResize);
         if (resizeObserver) resizeObserver.disconnect();
+        if (themeObserver) themeObserver.disconnect();
         if (chartRef.current) {
           try {
             chartRef.current.remove();

@@ -134,7 +134,7 @@ export default function PortfolioPositionsPanel({
                 </h2>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
                   isActive
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/35'
                     : 'bg-gray-800 text-gray-400 border border-gray-700'
                 }`}>
                   {isActive ? '● ACTIVE & SCANNING' : '○ PAUSED'}
@@ -416,7 +416,7 @@ export default function PortfolioPositionsPanel({
                     </div>
                     <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
                       m.health === 'NEAR_TARGET'
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 animate-pulse'
                         : m.health === 'NEAR_STOP_LOSS'
                         ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse'
                         : 'bg-[#151e2f] text-gray-300 border border-[#223048]'

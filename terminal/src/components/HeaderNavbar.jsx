@@ -1,5 +1,6 @@
 import React from 'react';
-import { Activity, ShieldCheck, Wallet, RefreshCw, BarChart2, Bell, MessageSquare, Loader2, User } from 'lucide-react';
+import { Activity, ShieldCheck, Wallet, RefreshCw, BarChart2, Bell, MessageSquare, Loader2, User, Sun, Moon, Sparkles, ChevronDown } from 'lucide-react';
+import { formatHorizon } from '../utils/formatters';
 
 export default function HeaderNavbar({
   market,
@@ -10,7 +11,12 @@ export default function HeaderNavbar({
   onOpenConnectBroker,
   onOpenNiftyChart,
   currentUser,
-  onOpenAuthModal
+  onOpenAuthModal,
+  theme = 'dark',
+  onToggleTheme,
+  marketBrief,
+  isBriefOpen,
+  onToggleBrief
 }) {
   const isMarketBullish = (market?.nifty_change_pct ?? 0) >= 0;
   const isSandbox = demat?.mode === 'SANDBOX';
@@ -46,7 +52,7 @@ export default function HeaderNavbar({
                 </span>
                 <span className="hidden md:inline text-gray-600">|</span>
                 <span className="hidden md:inline font-mono text-gray-400 text-[11px]">
-                  {market.is_market_open ? '09:15 - 15:30' : 'Opens 09:15 AM'}
+                  {market.is_market_open ? '09:15 - 15:30' : 'Last close 15:30'}
                 </span>
               </>
             ) : (
@@ -97,10 +103,52 @@ export default function HeaderNavbar({
               <div className="w-14 h-4 bg-[#1b2336] rounded animate-pulse"></div>
             )}
           </div>
+
+          {/* Merged Compact AI Market Pulse Trigger */}
+          {onToggleBrief && (
+            <button
+              type="button"
+              onClick={onToggleBrief}
+              title="Toggle AI Market Pulse & Macro Brief"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                isBriefOpen
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-semibold'
+                  : 'bg-[#121824] hover:bg-[#151f33] border-[#1e2638] text-gray-300'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />
+              <span className="font-semibold">
+                {formatHorizon(market?.regime_status || market?.regime || marketBrief?.regime_badge || 'Market Pulse')}
+              </span>
+              {market?.advances != null && market?.declines != null && (market.advances > 0 || market.declines > 0) && (
+                <span className="hidden 2xl:inline font-mono text-[10px] text-gray-400 pl-1 border-l border-[#222d42]">
+                  <span className="text-emerald-400">{market.advances}↑</span>/<span className="text-red-400">{market.declines}↓</span>
+                </span>
+              )}
+              <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isBriefOpen ? 'rotate-180' : ''}`} />
+            </button>
+          )}
         </div>
 
-        {/* Right Section: WhatsApp, Demat, Mode & User Authentication */}
+        {/* Right Section: Theme, Alerts, Demat, Mode & User Authentication */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap ml-auto">
+          {/* Theme Toggle */}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === 'light' ? 'Switch to Night Terminal (Dark)' : 'Switch to Daylight Desk (Light)'}
+              aria-label="Toggle color theme"
+              className="flex items-center justify-center p-1.5 rounded-lg border bg-[#121824] hover:bg-[#1a2336] border-[#1e2638] text-gray-300 hover:text-white transition-all cursor-pointer shrink-0"
+            >
+              {theme === 'light' ? (
+                <Moon className="w-3.5 h-3.5 text-indigo-500" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+              )}
+            </button>
+          )}
+
           {/* Alerts Link */}
           <button
             onClick={onOpenWhatsAppModal}
@@ -165,13 +213,13 @@ export default function HeaderNavbar({
             <div className="w-24 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
           )}
 
-          {/* User Authentication Pill - Anchored with guaranteed right-side padding */}
+          {/* User Authentication Pill */}
           <button
             onClick={onOpenAuthModal}
-            className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border text-xs font-mono transition-all whitespace-nowrap shrink-0 ml-0.5 sm:ml-1 ${
+            className={`p91-interactive flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs transition-all whitespace-nowrap shrink-0 ml-0.5 sm:ml-1 cursor-pointer ${
               currentUser
-                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/50 text-emerald-300 font-semibold shadow-sm'
+                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-mono'
+                : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white font-semibold shadow-sm'
             }`}
             title={currentUser ? `Signed in as ${currentUser.email}` : 'Sign in to sync your portfolio'}
           >
@@ -183,7 +231,7 @@ export default function HeaderNavbar({
               </>
             ) : (
               <>
-                <User className="w-3.5 h-3.5 text-emerald-400" />
+                <User className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Sign In</span>
               </>
             )}

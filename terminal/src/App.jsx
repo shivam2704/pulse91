@@ -13,6 +13,8 @@ import NiftyIndexChartModal from './components/NiftyIndexChartModal';
 import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
 import RecentIposPanel from './components/RecentIposPanel';
 import AuthModal from './components/AuthModal';
+import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
+import { Badge } from './components/ui/badge';
 import {
   getCurrentUser,
   onAuthStateChange,
@@ -27,6 +29,25 @@ import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, 
 export default function App() {
   const [market, setMarket] = useState(null);
   const [demat, setDemat] = useState(null);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('pulse91_theme');
+      return saved === 'light' || saved === 'dark' ? saved : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('pulse91_theme', theme);
+    } catch {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#0F1B2D' : '#080c14');
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const [mondayData, setMondayData] = useState(null);
   const [selectedStock, setSelectedStock] = useState(null);
@@ -40,6 +61,9 @@ export default function App() {
   const [ipoData, setIpoData] = useState(null);
   const [ipoDays, setIpoDays] = useState(365);
   const [isLoadingIpos, setIsLoadingIpos] = useState(false);
+  const [liveIpos, setLiveIpos] = useState(null);
+  const [isLoadingLiveIpos, setIsLoadingLiveIpos] = useState(false);
+  const [ipoSubTab, setIpoSubTab] = useState('LISTED');
   const [layoutMode, setLayoutMode] = useState('SPLIT_SCREEN'); // 'SPLIT_SCREEN' or 'STACKED'
   const [autotrader, setAutotrader] = useState(null);
 
@@ -60,14 +84,20 @@ export default function App() {
   const [marketBrief, setMarketBrief] = useState(null);
   const [isBriefOpen, setIsBriefOpen] = useState(false);
   const [isBriefLoading, setIsBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState(null);
 
   const fetchMarketBrief = async (refresh = false) => {
     setIsBriefLoading(true);
+    setBriefError(null);
     try {
       const data = await api.scan.getMarketBrief(refresh);
-      if (data?.success) setMarketBrief(data);
-    } catch {
-      // Non-fatal
+      if (data?.success) {
+        setMarketBrief(data);
+      } else {
+        setBriefError(data?.detail || 'AI Market Brief is temporarily unavailable.');
+      }
+    } catch (err) {
+      setBriefError(err?.message || 'Unable to fetch AI Market Brief.');
     } finally {
       setIsBriefLoading(false);
     }
@@ -114,6 +144,19 @@ export default function App() {
     });
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
+
+  // Close Stock Deep-Dive / Graph modal on Escape
+  useEffect(() => {
+    if (!isDeepDiveModalOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isOrderModalOpen && !isWhatsAppModalOpen) {
+        setIsDeepDiveModalOpen(false);
+        setSelectedStock(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDeepDiveModalOpen, isOrderModalOpen, isWhatsAppModalOpen]);
 
   // Lock background page scroll whenever any modal is open
   useEffect(() => {
@@ -263,6 +306,28 @@ export default function App() {
       }
     } catch (e) {
       console.warn('Demat fetch:', e.message);
+    }
+  };
+
+  const fetchLiveIpos = async (refresh = false) => {
+    setIsLoadingLiveIpos(true);
+    try {
+      const res = await api.scan.getOpenUpcomingIpos(refresh);
+      if (res) {
+        setLiveIpos({
+          open: res.open || [],
+          upcoming: res.upcoming || [],
+          source_available: res.source_available !== false
+        });
+      }
+    } catch {
+      setLiveIpos((prev) => ({
+        open: prev?.open || [],
+        upcoming: prev?.upcoming || [],
+        source_available: false
+      }));
+    } finally {
+      setIsLoadingLiveIpos(false);
     }
   };
 
@@ -566,6 +631,15 @@ export default function App() {
         onOpenNiftyChart={() => setIsNiftyChartOpen(true)}
         currentUser={currentUser}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        marketBrief={marketBrief}
+        isBriefOpen={isBriefOpen}
+        onToggleBrief={() => {
+          const next = !isBriefOpen;
+          setIsBriefOpen(next);
+          if (next && !marketBrief) fetchMarketBrief(false);
+        }}
       />
 
       {/* Floating Order Execution Toast */}
@@ -622,6 +696,7 @@ export default function App() {
         onSearchChange={setSearchQuery}
         onSearchSubmit={handleSearchSubmit}
         onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
+        hideIndexChips={activeMainTab !== 'INDEX_SCAN'}
       />
 
       {/* Search Error Notification Banner */}
@@ -638,200 +713,138 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:p-5 md:p-6 space-y-6">
-        {/* Collapsible AI Market Pulse Brief (Collapsed by default, zero clutter) */}
-        <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !isBriefOpen;
-              setIsBriefOpen(next);
-              if (next && !marketBrief) fetchMarketBrief(false);
-            }}
-            className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#101624] transition-colors cursor-pointer text-left"
-          >
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                AI Market Pulse
-              </span>
-              {(() => {
-                const badge = marketBrief?.regime_badge || market?.regime_status || market?.regime;
-                if (!badge) return null;
-                const upper = String(badge).toUpperCase();
-                const isBull = upper.includes('BULL') || upper.includes('RISK_ON');
-                const isBear = upper.includes('DEFENSIVE') || upper.includes('RISK_OFF') || upper.includes('BEAR');
-                return (
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                    isBull
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                      : isBear
-                      ? 'bg-red-500/15 text-red-400 border border-red-500/30'
-                      : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                  }`}>
-                    {badge}
-                  </span>
-                );
-              })()}
-              <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-gray-400">
-                {(() => {
-                  const netFlow = market?.fii_dii_net_flow_cr ?? market?.fii_dii_cr;
-                  const adv = market?.advances;
-                  const dec = market?.declines;
-                  const hasFlow = netFlow !== undefined && netFlow !== null;
-                  const hasBreadth = adv !== undefined && dec !== undefined && (adv > 0 || dec > 0);
-                  if (!hasFlow && !hasBreadth) {
-                    return <span>{marketBrief?.market_tone || 'Dalal Street macro, FII/DII flow & sector leadership brief'}</span>;
-                  }
-                  return (
-                    <>
-                      {hasFlow && (
-                        <span className="px-2 py-0.5 rounded bg-[#111827] border border-[#1e293b] text-gray-300">
-                          FII/DII Net:{' '}
-                          <span className={Number(netFlow) >= 0 ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
-                            {Number(netFlow) >= 0 ? '+' : ''}₹{Number(netFlow).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr
-                          </span>
-                        </span>
-                      )}
-                      {hasBreadth && (
-                        <span className="px-2 py-0.5 rounded bg-[#111827] border border-[#1e293b] text-gray-300">
-                          NSE Breadth:{' '}
-                          <span className="text-emerald-400 font-semibold">{adv}↑</span>
-                          <span className="text-gray-500 mx-1">/</span>
-                          <span className="text-red-400 font-semibold">{dec}↓</span>
-                        </span>
-                      )}
-                    </>
-                  );
-                })()}
+      <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:px-5 sm:py-3 space-y-3">
+        {/* Expanded AI Market Pulse Drawer (Only visible when toggled from Header) */}
+        {isBriefOpen && (
+          <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 space-y-2.5">
+            {isBriefLoading && !marketBrief ? (
+              <div className="py-2 flex items-center gap-2 text-xs font-mono text-gray-400">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                <span>Synthesizing NIFTY regime, FII/DII flows & Top 15 leadership...</span>
               </div>
-            </div>
-            <div className="flex items-center gap-2 text-[11px] text-gray-400 font-mono shrink-0">
-              <span className="hidden md:inline">{isBriefOpen ? 'Collapse' : 'Read Brief'}</span>
-              {isBriefOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </div>
-          </button>
-
-          {isBriefOpen && (
-            <div className="px-4 pb-4 pt-2 border-t border-[#182134] space-y-3">
-              {isBriefLoading && !marketBrief ? (
-                <div className="py-3 flex items-center gap-2 text-xs font-mono text-gray-400">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                  <span>Synthesizing NIFTY regime, FII/DII flows & Top 15 leadership...</span>
+            ) : marketBrief ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs leading-relaxed">
+                  <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5">
+                    <span className="text-emerald-400 font-semibold text-[11px] block mb-0.5">Market Tone</span>
+                    <p className="text-gray-300">{marketBrief.market_tone}</p>
+                  </div>
+                  <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5">
+                    <span className="text-cyan-400 font-semibold text-[11px] block mb-0.5">Institutional FII/DII Flow</span>
+                    <p className="text-gray-300">{marketBrief.flow_takeaway}</p>
+                  </div>
+                  <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5">
+                    <span className="text-amber-400 font-semibold text-[11px] block mb-0.5">Focus Sectors & Leaders</span>
+                    <p className="text-gray-300">{marketBrief.focus_sectors}</p>
+                  </div>
                 </div>
-              ) : marketBrief ? (
-                <>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs leading-relaxed">
-                    <div className="bg-[#090d16] border border-[#192236] rounded-lg p-3">
-                      <span className="text-emerald-400 font-semibold text-[11px] block mb-1">Market Tone</span>
-                      <p className="text-gray-300">{marketBrief.market_tone}</p>
-                    </div>
-                    <div className="bg-[#090d16] border border-[#192236] rounded-lg p-3">
-                      <span className="text-cyan-400 font-semibold text-[11px] block mb-1">Institutional FII/DII Flow</span>
-                      <p className="text-gray-300">{marketBrief.flow_takeaway}</p>
-                    </div>
-                    <div className="bg-[#090d16] border border-[#192236] rounded-lg p-3">
-                      <span className="text-amber-400 font-semibold text-[11px] block mb-1">Focus Sectors & Leaders</span>
-                      <p className="text-gray-300">{marketBrief.focus_sectors}</p>
-                    </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-gray-500">
+                  <span>Engine: {marketBrief.provider} {marketBrief.cached ? '• Cached (1h)' : ''}</span>
+                  <button
+                    type="button"
+                    onClick={() => fetchMarketBrief(true)}
+                    disabled={isBriefLoading}
+                    className="flex items-center gap-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isBriefLoading ? 'animate-spin text-emerald-400' : ''}`} />
+                    <span>Refresh Brief</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs leading-relaxed">
+                <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5">
+                  <span className="text-emerald-400 font-semibold text-[11px] block mb-0.5">Market Regime</span>
+                  <p className="text-gray-300">
+                    NIFTY 50 at {market?.nifty_50 ? `₹${Number(market.nifty_50).toLocaleString('en-IN')}` : '—'} ({formatHorizon(market?.regime_status || market?.regime || 'Neutral')}).
+                  </p>
+                </div>
+                <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5">
+                  <span className="text-cyan-400 font-semibold text-[11px] block mb-0.5">Institutional FII/DII Flow</span>
+                  <p className="text-gray-300">
+                    {market?.fii_dii_cr != null
+                      ? `Net institutional flow: ${Number(market.fii_dii_cr) >= 0 ? '+' : ''}₹${Number(market.fii_dii_cr).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr.`
+                      : 'Institutional FII/DII telemetry syncing.'}
+                  </p>
+                </div>
+                <div className="bg-[#090d16] border border-[#192236] rounded-lg p-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-amber-400 font-semibold text-[11px] block mb-0.5">AI Narrative</span>
+                    <p className="text-gray-400 text-[11px]">{briefError || 'Live brief synthesis unavailable.'}</p>
                   </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-gray-500">
-                    <span>Engine: {marketBrief.provider} {marketBrief.cached ? '• Cached (1h)' : ''}</span>
-                    <button
-                      type="button"
-                      onClick={() => fetchMarketBrief(true)}
-                      disabled={isBriefLoading}
-                      className="flex items-center gap-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isBriefLoading ? 'animate-spin text-emerald-400' : ''}`} />
-                      <span>Refresh Brief</span>
-                    </button>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )}
-        </div>
-
-        {/* Top Control Bar: Active Tab (Scanner vs Monday Watchlist) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1b2336] pb-3">
-          <div className="w-full lg:w-auto flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            <button
-              onClick={() => setActiveMainTab('MONDAY_WATCHLIST')}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                activeMainTab === 'MONDAY_WATCHLIST'
-                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
-                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="sm:hidden">Monday Top 15</span>
-              <span className="hidden sm:inline">Monday 08:00 AM Watchlist (Top 15)</span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveMainTab('INDEX_SCAN');
-                if (!indexScanResult) handleScanIndex(selectedIndex);
-              }}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                activeMainTab === 'INDEX_SCAN'
-                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
-                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="sm:hidden">Index Scanner</span>
-              <span className="hidden sm:inline">On-Demand Index Scanner</span>
-              {indexScanResult && (
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-mono">
-                  {indexScanResult.index_name}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveMainTab('PORTFOLIO_POSITIONS')}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
-                activeMainTab === 'PORTFOLIO_POSITIONS'
-                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
-                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
-              }`}
-            >
-              <Briefcase className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="sm:hidden">Positions ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
-              <span className="hidden sm:inline">Positions & Demat ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
-              {autotrader?.is_active && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5 shrink-0" title="Auto-Trader Active"></span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveMainTab('RECENT_IPOS');
-                if (!ipoData) fetchRecentIpos(ipoDays, false);
-              }}
-              className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeMainTab === 'RECENT_IPOS'
-                  ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 shadow-md'
-                  : 'bg-[#121724] border border-[#1e2638] text-gray-400 hover:text-white hover:bg-[#182133]'
-              }`}
-            >
-              <Rocket className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="sm:hidden">IPOs</span>
-              <span className="hidden sm:inline">IPO Tracker</span>
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => fetchMarketBrief(true)}
+                    className="px-2.5 py-1 rounded-lg bg-[#161d2d] border border-[#232d42] text-[11px] font-medium text-gray-200 hover:text-white shrink-0 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+        )}
 
-          {(activeMainTab === 'MONDAY_WATCHLIST' || activeMainTab === 'INDEX_SCAN' || activeMainTab === 'RECENT_IPOS') && (
-            <div className="text-[11px] text-emerald-400/90 font-mono hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>Live NSE Feed</span>
-            </div>
-          )}
-        </div>
+        {/* Top Control Bar: Active Tab (shadcn/ui Tabs) */}
+        <Tabs
+          value={activeMainTab}
+          onValueChange={(val) => {
+            setActiveMainTab(val);
+            if (val === 'INDEX_SCAN' && !indexScanResult) handleScanIndex(selectedIndex);
+            if (val === 'RECENT_IPOS') {
+              if (!ipoData) fetchRecentIpos(ipoDays, false);
+              if (!liveIpos) fetchLiveIpos(false);
+            }
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <TabsList className="w-full lg:w-auto">
+              <TabsTrigger value="MONDAY_WATCHLIST">
+                <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="sm:hidden">Monday Top 15</span>
+                <span className="hidden sm:inline">Monday 08:00 AM Watchlist (Top 15)</span>
+              </TabsTrigger>
 
-        {/* 1. Monday 08:00 AM Top 15 Master Watchlist (Full Width, Crisp & Spacious) */}
+              <TabsTrigger value="INDEX_SCAN">
+                <Zap className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="sm:hidden">Index Scanner</span>
+                <span className="hidden sm:inline">On-Demand Index Scanner</span>
+                {indexScanResult && (
+                  <Badge variant="info" className="font-mono normal-case px-2 py-0">
+                    {indexScanResult.index_name}
+                  </Badge>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger value="PORTFOLIO_POSITIONS">
+                <Briefcase className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="sm:hidden">Positions ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
+                <span className="hidden sm:inline">Positions & Demat ({((demat?.holdings?.length || 0) + (demat?.positions?.length || 0))})</span>
+                {autotrader?.is_active && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5 shrink-0" title="Auto-Trader Active"></span>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger value="RECENT_IPOS">
+                <Rocket className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="sm:hidden">IPOs</span>
+                <span className="hidden sm:inline">IPO Tracker</span>
+              </TabsTrigger>
+            </TabsList>
+
+            {(activeMainTab === 'MONDAY_WATCHLIST' || activeMainTab === 'INDEX_SCAN' || activeMainTab === 'RECENT_IPOS') && (
+              <Badge
+                variant={market?.is_market_open ? 'success' : 'default'}
+                className="font-mono hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 normal-case"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${market?.is_market_open ? 'bg-emerald-400 animate-pulse' : 'bg-gray-400'}`}></span>
+                <span>{market?.is_market_open ? 'Live NSE Feed' : 'Last close · 15:30 IST'}</span>
+              </Badge>
+            )}
+          </div>
+        </Tabs>
+
+        {/* 1. Monday 08:00 AM Top 15 Master Watchlist */}
         {activeMainTab === 'MONDAY_WATCHLIST' && (
           <MondayTop15Panel
             mondayData={mondayData}
@@ -847,59 +860,40 @@ export default function App() {
             }}
             onRefreshMonday={() => fetchMondayScan(true)}
             isRefreshing={isRefreshingMonday}
-            selectedSymbol={selectedStock?.symbol}
+            selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
+            isSandbox={demat?.mode === 'SANDBOX'}
+            isMarketOpen={market?.is_market_open}
           />
         )}
 
         {/* 2. On-Demand Scanned Index Constituents Table (Full Width) */}
         {activeMainTab === 'INDEX_SCAN' && (
-          <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 mb-6">
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-[#1b2336]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <Layers className="w-4 h-4" />
+          <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 sm:p-4 mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1b2336]">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                <Layers className="w-4 h-4 text-blue-400 shrink-0" />
+                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
+                  {indexScanResult?.index_name || selectedIndex}
+                </h2>
+                <span className="text-[11px] font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-full font-semibold">
+                  {indexScanResult?.total_constituents || 0} Constituents
+                </span>
+                {indexScanResult?.summary?.average_confluence_score != null && (
+                  <span className="text-[11px] font-mono bg-[#1a253b] border border-[#314468] text-white px-2.5 py-0.5 rounded-full font-semibold shadow-sm">
+                    Avg {indexScanResult.summary.average_confluence_score}
                   </span>
-                  <h2 className="text-base font-bold text-white tracking-tight">
-                    {indexScanResult?.index_name || selectedIndex} — On-Demand Live Scan
-                  </h2>
-                  <span className="text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
-                    {indexScanResult?.total_constituents || 0} Constituents
-                  </span>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  {indexScanResult?.description || 'Instant 5-pillar quant scanning across this sector index.'}
-                </p>
+                )}
               </div>
 
-              {/* Compact Summary Pill & Re-run Scan (Matches Monday Watchlist) */}
-              <div className="flex items-center gap-3">
-                {indexScanResult?.summary && (
-                  <div className="hidden sm:flex items-center gap-2 text-xs text-gray-400 bg-[#121724] px-3 py-1.5 rounded-lg border border-[#1d2638]">
-                    <span className="font-semibold text-gray-300">Summary:</span>
-                    <span className="text-emerald-400 font-medium font-mono">
-                      Strong Buy {indexScanResult.summary.strong_buy_count}
-                    </span>
-                    <span className="text-gray-600">•</span>
-                    <span className="text-cyan-400 font-medium font-mono">
-                      Momentum {indexScanResult.summary.momentum_buy_count}
-                    </span>
-                    <span className="text-gray-600">•</span>
-                    <span className="text-white font-medium font-mono">
-                      Avg {indexScanResult.summary.average_confluence_score}
-                    </span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleScanIndex(selectedIndex, true)}
-                  disabled={isScanningIndex}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isScanningIndex ? 'animate-spin text-emerald-400' : ''}`} />
-                  <span>{isScanningIndex ? 'Scanning...' : 'Re-run Scan'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleScanIndex(selectedIndex, true)}
+                disabled={isScanningIndex}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isScanningIndex ? 'animate-spin text-emerald-400' : ''}`} />
+                <span>{isScanningIndex ? 'Scanning...' : 'Re-run Scan'}</span>
+              </button>
             </div>
 
             {isScanningIndex ? (
@@ -910,7 +904,7 @@ export default function App() {
             ) : (
               <ScannerTable
                 stocks={filteredIndexRankings}
-                selectedSymbol={selectedStock?.symbol}
+                selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
                 onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
                 onBuyStock={(stock) => {
                   setOrderModalStock(stock);
@@ -918,6 +912,8 @@ export default function App() {
                 }}
                 emptyMessage={`No stocks matching "${searchQuery}" found in ${indexScanResult?.index_name || selectedIndex}.`}
                 useWeeklyRank={false}
+                isSandbox={demat?.mode === 'SANDBOX'}
+                isMarketOpen={market?.is_market_open}
               />
             )}
           </div>
@@ -929,13 +925,18 @@ export default function App() {
             ipoData={ipoData}
             ipoDays={ipoDays}
             isLoading={isLoadingIpos}
+            liveIpos={liveIpos || { open: [], upcoming: [], source_available: true }}
+            isLoadingLive={isLoadingLiveIpos}
+            ipoSubTab={ipoSubTab}
+            onChangeSubTab={setIpoSubTab}
             searchQuery={searchQuery}
-            selectedSymbol={selectedStock?.symbol}
+            selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
             onChangeDays={(d) => {
               setIpoDays(d);
               fetchRecentIpos(d, false);
             }}
             onRefresh={() => fetchRecentIpos(ipoDays, true)}
+            onRefreshLive={() => fetchLiveIpos(true)}
             onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
             onBuyStock={(stock) => {
               setOrderModalStock(stock);
@@ -960,10 +961,19 @@ export default function App() {
         )}
       </main>
 
-      {/* Stock Deep-Dive Modal Drawer (Opens on click, zero scrolling required) */}
+      {/* Stock Deep-Dive Modal Drawer (Opens on click, closes on Esc or backdrop click) */}
       {isDeepDiveModalOpen && selectedStock && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          onClick={() => {
+            setIsDeepDiveModalOpen(false);
+            setSelectedStock(null);
+          }}
+        >
+          <div
+            className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <StockConfluenceCard
               stockData={selectedStock}
               dematMode={demat?.mode}
@@ -981,7 +991,10 @@ export default function App() {
                 setWhatsAppModalStock(stock);
                 setIsWhatsAppModalOpen(true);
               }}
-              onClose={() => setIsDeepDiveModalOpen(false)}
+              onClose={() => {
+                setIsDeepDiveModalOpen(false);
+                setSelectedStock(null);
+              }}
               onPrev={() => handleNavigateStock(-1)}
               onNext={() => handleNavigateStock(1)}
               hasPrev={currentIndex > 0}

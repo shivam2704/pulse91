@@ -130,7 +130,7 @@ async def autotrader_background_worker():
 async def startup_event():
     from .services.migrations import run_migrations
     from .services.ipo_service import ipo_tracker_service
-    run_migrations()
+    await asyncio.to_thread(run_migrations)
     asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache))
     asyncio.create_task(autotrader_background_worker())
 
@@ -140,8 +140,8 @@ async def websocket_endpoint(websocket: WebSocket):
     connected_clients.add(websocket)
     try:
         while True:
-            # Broadcast live market regime state every 2 seconds
-            regime = market_data_engine.get_market_regime()
+            # Broadcast live market regime state every 2 seconds without blocking event loop
+            regime = await asyncio.to_thread(market_data_engine.get_market_regime)
             
             payload = {
                 "type": "TICK_UPDATE",
@@ -161,10 +161,9 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.send_text(json.dumps(payload))
             await asyncio.sleep(2.0)
     except WebSocketDisconnect:
-        connected_clients.remove(websocket)
+        connected_clients.discard(websocket)
     except Exception:
-        if websocket in connected_clients:
-            connected_clients.remove(websocket)
+        connected_clients.discard(websocket)
 
 # Mount Terminal static build if present (MUST BE AT THE END OF APP ROUTING)
 terminal_dist = os.path.join(os.path.dirname(__file__), "..", "terminal", "dist")

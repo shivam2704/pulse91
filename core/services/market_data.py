@@ -630,6 +630,9 @@ class MarketDataEngine:
                     c["ma50"] = round(sum(closes[i - 49 : i + 1]) / 50.0, 2) if i >= 49 else None
                     c["ma200"] = round(sum(closes[i - 199 : i + 1]) / 200.0, 2) if i >= 199 else None
 
+                if len(self._stock_candle_cache) >= 300:
+                    oldest_key = min(self._stock_candle_cache, key=lambda k: self._stock_candle_cache[k]["timestamp"])
+                    self._stock_candle_cache.pop(oldest_key, None)
                 self._stock_candle_cache[cache_key] = {"candles": candles, "timestamp": now}
                 return candles
         except Exception as e:
