@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, ShieldCheck, AlertTriangle, Calculator, ArrowRight, TrendingUp, TrendingDown, Percent, Info, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
+import { api } from '../services/api';
 
 export default function OrderExecutionModal({
   isOpen,
@@ -28,9 +29,11 @@ export default function OrderExecutionModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [submitError, setSubmitError] = useState(null);
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
 
   // Sync defaults when stock changes
   useEffect(() => {
+    let cancelled = false;
     if (stock) {
       const defaultQty = ltp > 5000 ? 2 : (ltp > 2000 ? 5 : (ltp > 500 ? 15 : 50));
       setQuantity(defaultQty);
@@ -38,7 +41,16 @@ export default function OrderExecutionModal({
       setTargetPrice(stock.trade_plan?.target_1_price || Number((ltp * 1.0555).toFixed(2)));
       setReceipt(null);
       setSubmitError(null);
+      setUpcomingEvents([]);
+      api.scan.getCorporateEvents(stock.symbol)
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.events)) {
+            setUpcomingEvents(res.events.filter((e) => e.days_away <= 10));
+          }
+        })
+        .catch(() => {});
     }
+    return () => { cancelled = true; };
   }, [stock, ltp]);
 
   // Derived financial calculations with safety for typing / empty inputs
@@ -237,9 +249,9 @@ export default function OrderExecutionModal({
                 <button
                   type="button"
                   onClick={() => setProduct('CNC')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between ${
+                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
                     product === 'CNC'
-                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
                       : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
                   }`}
                 >
@@ -247,14 +259,14 @@ export default function OrderExecutionModal({
                     <span className="block font-bold">CNC</span>
                     <span className="text-[10px] opacity-75">Delivery (Hold in Demat)</span>
                   </div>
-                  {product === 'CNC' && <div className="w-2 h-2 rounded-full bg-emerald-400"></div>}
+                  {product === 'CNC' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
                 </button>
                 <button
                   type="button"
                   onClick={() => setProduct('MIS')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between ${
+                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
                     product === 'MIS'
-                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
                       : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
                   }`}
                 >
@@ -262,7 +274,7 @@ export default function OrderExecutionModal({
                     <span className="block font-bold">MIS</span>
                     <span className="text-[10px] opacity-75">Intraday (Square off 15:15)</span>
                   </div>
-                  {product === 'MIS' && <div className="w-2 h-2 rounded-full bg-emerald-400"></div>}
+                  {product === 'MIS' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
                 </button>
               </div>
             </div>
@@ -306,9 +318,9 @@ export default function OrderExecutionModal({
                   key={preset}
                   type="button"
                   onClick={() => setQuantity(preset)}
-                  className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-colors ${
+                  className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer ${
                     quantity === preset
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold'
+                      ? 'bg-blue-500/15 text-blue-300 border-blue-500/40 font-bold'
                       : 'bg-[#10141f] text-gray-400 border-[#1a2334] hover:text-white hover:bg-[#161d2d]'
                   }`}
                 >
@@ -321,15 +333,15 @@ export default function OrderExecutionModal({
             <div className="border border-[#1b2336] rounded-xl p-3 bg-[#0d121c] space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <ShieldCheck className="w-4 h-4 text-blue-400" />
                   <span className="font-bold text-gray-200">Institutional Risk Protection (GTT OCO)</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setGttEnabled(!gttEnabled)}
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all ${
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all cursor-pointer ${
                     gttEnabled
-                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-bold'
+                      ? 'bg-blue-500/15 border-blue-500/40 text-blue-300 font-bold'
                       : 'bg-gray-800 border-gray-700 text-gray-400'
                   }`}
                 >
@@ -402,6 +414,22 @@ export default function OrderExecutionModal({
               )}
             </div>
 
+            {/* Non-blocking Earnings / Corporate Action Risk Guard */}
+            {upcomingEvents.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl p-2.5 flex items-start gap-2 text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-amber-300">Event Risk Guard:</strong>{' '}
+                  <span className="text-gray-200 font-mono text-[11px]">
+                    {upcomingEvents[0].title} on {upcomingEvents[0].date} ({upcomingEvents[0].days_away === 0 ? 'Today' : `in ${upcomingEvents[0].days_away}d`})
+                  </span>
+                  <span className="block text-[10px] text-amber-300/80 mt-0.5">
+                    Higher overnight gap / volatility risk around event dates.
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* 4. Order Execution Summary & Confirmation */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#1b2336] text-xs">
               <div>
@@ -430,7 +458,7 @@ export default function OrderExecutionModal({
                     <span>Executing...</span>
                   </>
                 ) : (
-                  isLiveMode ? `Confirm Live Buy (${brokerName})` : 'Confirm 1-Click Buy'
+                  isLiveMode ? `Confirm Live Buy (${brokerName})` : 'Confirm Paper Buy'
                 )}
               </button>
             </div>

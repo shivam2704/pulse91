@@ -600,7 +600,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
               onClick={onToggleOrderBook}
               className={`ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 showOrderBook
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  ? 'bg-blue-500/15 border-blue-500/50 text-blue-300 font-bold'
                   : 'bg-[#141a29] hover:bg-[#1e273d] border-[#222b40] text-gray-300 hover:text-white'
               }`}
               title="Expand or collapse Orders & Market Depth panel"

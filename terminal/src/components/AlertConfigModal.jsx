@@ -225,13 +225,13 @@ export default function AlertConfigModal({
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <span className="p-2 rounded-xl bg-blue-500/15 text-blue-400 border border-blue-500/30">
               <MessageSquare className="w-5 h-5" />
             </span>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
                 Trade Alert Gateway
-                <span className="text-[10px] bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-mono font-normal">
+                <span className="text-[10px] bg-blue-500/10 border border-blue-500/20 text-blue-400 px-2 py-0.5 rounded font-mono font-normal">
                   Telegram Live
                 </span>
               </h3>
@@ -259,9 +259,9 @@ export default function AlertConfigModal({
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            <Send className="w-3.5 h-3.5 text-emerald-400" />
+            <Send className="w-3.5 h-3.5 text-blue-400" />
             <span>Telegram</span>
-            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono">FREE LIVE</span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono">FREE LIVE</span>
           </button>
           <button
             type="button"
@@ -283,7 +283,7 @@ export default function AlertConfigModal({
           <div
             className={`mt-4 p-3 rounded-xl text-xs font-mono border flex items-center gap-2 ${
               statusMessage.type === 'success'
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                ? 'bg-blue-500/15 border-blue-500/40 text-blue-300'
                 : 'bg-red-500/15 border-red-500/40 text-red-300'
             }`}
           >
@@ -307,7 +307,7 @@ export default function AlertConfigModal({
                     <div className="text-sm font-bold text-white truncate">
                       Connected as {tgUsername ? `@${tgUsername}` : 'Telegram User'}
                     </div>
-                    <div className="text-[11px] text-emerald-300/80 font-mono">
+                    <div className="text-[11px] text-emerald-400 font-mono">
                       Instant Buy/Sell receipts & Target/SL alerts active
                     </div>
                   </div>

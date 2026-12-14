@@ -18,10 +18,13 @@ export default function RecentIposPanel({
   onRefresh,
   onRefreshLive,
   onSelectStock,
-  onBuyStock
+  onBuyStock,
+  watchlistSymbols = [],
+  onToggleWatchlist = null
 }) {
   const [ipoAnalyses, setIpoAnalyses] = useState({});
   const [analyzingKey, setAnalyzingKey] = useState(null);
+  const [boardFilter, setBoardFilter] = useState('ALL'); // 'ALL' | 'Mainboard' | 'SME'
 
   const handleAnalyzeOpenIpo = async (item) => {
     const key = item.symbol || item.company_name;
@@ -98,7 +101,7 @@ export default function RecentIposPanel({
               <InfoTooltip text="Listed (1Y) scores newly listed equities via 5-Pillar Confluence. Open Now & Upcoming pull live NSE primary-market schedules & subscription." />
               {ipoSubTab === 'LISTED' && ipoData?.total_listed_in_window != null && (
                 <span className="text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                  {ipoData.total_listed_in_window} Listed • {ipoData.returned_count} Strong Contenders
+                  {ipoData.total_listed_in_window} Listed • {ipoData.returned_count} Strong (≥65)
                 </span>
               )}
             </h2>
@@ -154,6 +157,29 @@ export default function RecentIposPanel({
             </div>
           )}
 
+          {ipoSubTab !== 'LISTED' && (
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-mono font-semibold">
+              {[
+                { key: 'ALL', label: 'All' },
+                { key: 'Mainboard', label: 'Mainboard' },
+                { key: 'SME', label: 'SME' }
+              ].map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  onClick={() => setBoardFilter(b.key)}
+                  className={`p91-interactive px-2.5 py-1 rounded-md border cursor-pointer ${
+                    boardFilter === b.key
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                      : 'border-transparent text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleActiveRefresh}
@@ -178,6 +204,8 @@ export default function RecentIposPanel({
             selectedSymbol={selectedSymbol}
             onSelectStock={onSelectStock}
             onBuyStock={onBuyStock}
+            watchlistSymbols={watchlistSymbols}
+            onToggleWatchlist={onToggleWatchlist}
             emptyMessage={
               searchQuery
                 ? `No recent IPOs matching "${searchQuery}" found.`
@@ -188,7 +216,8 @@ export default function RecentIposPanel({
       )}
 
       {ipoSubTab !== 'LISTED' && (() => {
-        const rows = ipoSubTab === 'OPEN' ? filteredOpen : filteredUpcoming;
+        const baseRows = ipoSubTab === 'OPEN' ? filteredOpen : filteredUpcoming;
+        const rows = boardFilter === 'ALL' ? baseRows : baseRows.filter((r) => r.board === boardFilter);
         if (isLoadingLive && rows.length === 0) {
           return (
             <div className="py-12 flex flex-col items-center justify-center gap-3 text-gray-400">

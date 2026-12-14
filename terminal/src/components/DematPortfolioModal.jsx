@@ -103,7 +103,7 @@ export default function DematPortfolioModal({
                 {onOpenConnectBroker && (
                   <button
                     onClick={onOpenConnectBroker}
-                    className="text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+                    className="text-xs bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 border border-blue-500/30 px-3 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm cursor-pointer"
                     title="Authenticate official Groww, DhanHQ, or Zerodha credentials"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />

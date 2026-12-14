@@ -84,6 +84,24 @@ def get_order_history(account_id: str = Depends(get_current_user_id)):
     """
     return broker_engine.get_history(account_id=account_id)
 
+
+@router.get("/analytics")
+def get_trade_analytics(
+    mode: Optional[str] = None,
+    account_id: str = Depends(get_current_user_id),
+):
+    """
+    Computes FIFO-matched closed-trade journal, win rate, profit factor & equity curve
+    strictly isolated by authenticated account_id and trading mode.
+    """
+    from ..services.analytics_service import compute_fifo_trade_analytics
+
+    history = broker_engine.get_history(account_id=account_id)
+    orders = history.get("orders") or []
+    active_mode = (mode or broker_engine.get_portfolio_overview(account_id).get("mode") or "SANDBOX").upper()
+    analytics = compute_fifo_trade_analytics(orders, target_mode=active_mode)
+    return {"success": True, "mode": active_mode, **analytics}
+
 @router.get("/autotrader/status")
 def get_autotrader_status(account_id: str = Depends(get_current_user_id)):
     """

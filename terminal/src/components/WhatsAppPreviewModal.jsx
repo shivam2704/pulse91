@@ -62,7 +62,7 @@ export default function WhatsAppPreviewModal({
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
               <MessageSquare className="w-4 h-4" />
             </span>
             <div>

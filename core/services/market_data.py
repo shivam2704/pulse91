@@ -931,5 +931,95 @@ class MarketDataEngine:
         cache[sym] = {"_ts": now, "data": result}
         return result
 
+    def get_corporate_events(self, symbol: str) -> Dict[str, Any]:
+        """
+        Fetches upcoming NSE Financial Results & Corporate Actions (Dividend, Bonus, Split)
+        within the next 30 days (24h bounded cache, non-blocking fail-open).
+        """
+        sym = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
+        cache = getattr(self, "_events_cache", None)
+        if cache is None:
+            cache = {}
+            self._events_cache = cache
+
+        now = time.time()
+        cached = cache.get(sym)
+        if cached and (now - cached["_ts"]) < 86400:
+            return cached["data"]
+
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        today_ist = datetime.datetime.now(ist_tz).date()
+        cutoff_30d = today_ist + datetime.timedelta(days=30)
+
+        events: List[Dict[str, Any]] = []
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+            "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-actions",
+        }
+
+        def _parse_nse_date(raw: str) -> Optional[datetime.date]:
+            s = (raw or "").strip()
+            if not s or s == "-":
+                return None
+            for fmt in ("%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d"):
+                try:
+                    return datetime.datetime.strptime(s, fmt).date()
+                except ValueError:
+                    continue
+            return None
+
+        try:
+            with httpx.Client(headers=headers, timeout=5.0, follow_redirects=True) as client:
+                client.get("https://www.nseindia.com")
+                r_cal = client.get(f"https://www.nseindia.com/api/event-calendar?index=equities&symbol={sym}")
+                if r_cal.status_code == 200 and isinstance(r_cal.json(), list):
+                    for row in r_cal.json():
+                        dt = _parse_nse_date(row.get("date", ""))
+                        if dt and today_ist <= dt <= cutoff_30d:
+                            purpose = (row.get("purpose") or "Board Event").strip()
+                            days_away = (dt - today_ist).days
+                            is_earnings = "result" in purpose.lower()
+                            events.append({
+                                "type": "EARNINGS" if is_earnings else "BOARD_EVENT",
+                                "title": purpose,
+                                "detail": (row.get("bm_desc") or "")[:140].strip(),
+                                "date": dt.strftime("%d-%b-%Y"),
+                                "days_away": days_away,
+                                "risk_level": "HIGH" if (is_earnings and days_away <= 7) else "INFO",
+                            })
+
+                r_act = client.get(f"https://www.nseindia.com/api/corporates-corporateActions?index=equities&symbol={sym}")
+                if r_act.status_code == 200 and isinstance(r_act.json(), list):
+                    for row in r_act.json():
+                        dt = _parse_nse_date(row.get("exDate", ""))
+                        if dt and today_ist <= dt <= cutoff_30d:
+                            subj = (row.get("subject") or "Corporate Action").strip()
+                            days_away = (dt - today_ist).days
+                            events.append({
+                                "type": "CORPORATE_ACTION",
+                                "title": subj,
+                                "detail": f"Ex-Date: {dt.strftime('%d-%b-%Y')}",
+                                "date": dt.strftime("%d-%b-%Y"),
+                                "days_away": days_away,
+                                "risk_level": "MEDIUM" if days_away <= 10 else "INFO",
+                            })
+        except Exception as e:
+            logger.debug(f"NSE corporate events skip for {sym}: {e}")
+
+        events.sort(key=lambda x: x["days_away"])
+        has_high_risk = any(e["risk_level"] == "HIGH" for e in events)
+        result = {
+            "symbol": sym,
+            "events": events[:5],
+            "has_high_risk": has_high_risk,
+        }
+
+        if len(cache) >= 300:
+            oldest_key = next(iter(cache))
+            cache.pop(oldest_key, None)
+        cache[sym] = {"_ts": now, "data": result}
+        return result
+
 # Global singleton
 market_data_engine = MarketDataEngine()

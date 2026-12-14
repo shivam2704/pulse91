@@ -9,7 +9,7 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table';
-import { ArrowUpRight, ShoppingCart, ArrowUpDown, LayoutGrid, List, ChevronDown } from 'lucide-react';
+import { ArrowUpRight, ShoppingCart, ArrowUpDown, LayoutGrid, List, ChevronDown, Star } from 'lucide-react';
 import { formatINR, formatBuyZone, formatHorizon } from '../utils/formatters';
 import InfoTooltip from './InfoTooltip';
 import { Badge } from './ui/badge';
@@ -156,6 +156,8 @@ export default function ScannerTable({
   useWeeklyRank = false,
   isSandbox = true,
   isMarketOpen = true,
+  watchlistSymbols = [],
+  onToggleWatchlist = null,
 }) {
   const buyLabel = isSandbox ? 'Paper Buy' : isMarketOpen === false ? 'Queue Order' : 'Buy';
   const [verdictFilter, setVerdictFilter] = useState('ALL'); // 'ALL' | 'STRONG_BUY' | 'MOMENTUM_BUY'
@@ -374,8 +376,23 @@ export default function ScannerTable({
         cell: ({ row }) => {
           const stock = row.original;
           const caution = isCautionVerdict(stock.verdict);
+          const isStarred = watchlistSymbols.includes(stock.symbol);
           return (
-            <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {onToggleWatchlist && (
+                <button
+                  type="button"
+                  onClick={() => onToggleWatchlist(stock.symbol)}
+                  title={isStarred ? 'Remove from Watchlist & Alerts' : 'Star to Watchlist (Pivot & Score Alerts)'}
+                  className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                    isStarred
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                      : 'bg-[#121724] border-[#1e2638] text-gray-500 hover:text-amber-300'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
+              )}
               <button
                 onClick={() => onBuyStock(stock)}
                 title={
@@ -401,7 +418,7 @@ export default function ScannerTable({
         },
       }),
     ],
-    [expandedScoreSymbol, buyLabel, isSandbox, isMarketOpen, onBuyStock]
+    [expandedScoreSymbol, buyLabel, isSandbox, isMarketOpen, onBuyStock, watchlistSymbols, onToggleWatchlist]
   );
 
   const columnVisibility = useMemo(() => ({ verdict: !allSameVerdict }), [allSameVerdict]);

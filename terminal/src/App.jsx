@@ -13,6 +13,7 @@ import NiftyIndexChartModal from './components/NiftyIndexChartModal';
 import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
 import RecentIposPanel from './components/RecentIposPanel';
 import AuthModal from './components/AuthModal';
+import CommandPalette from './components/CommandPalette';
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Badge } from './components/ui/badge';
 import {
@@ -24,7 +25,7 @@ import {
 } from './services/supabaseAuth';
 import { api } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
-import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket } from 'lucide-react';
+import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star } from 'lucide-react';
 
 export default function App() {
   const [market, setMarket] = useState(null);
@@ -64,6 +65,8 @@ export default function App() {
   const [liveIpos, setLiveIpos] = useState(null);
   const [isLoadingLiveIpos, setIsLoadingLiveIpos] = useState(false);
   const [ipoSubTab, setIpoSubTab] = useState('LISTED');
+  const [watchlistItems, setWatchlistItems] = useState([]);
+  const [isLoadingWatchlist, setIsLoadingWatchlist] = useState(false);
   const [layoutMode, setLayoutMode] = useState('SPLIT_SCREEN'); // 'SPLIT_SCREEN' or 'STACKED'
   const [autotrader, setAutotrader] = useState(null);
 
@@ -85,6 +88,7 @@ export default function App() {
   const [isBriefOpen, setIsBriefOpen] = useState(false);
   const [isBriefLoading, setIsBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState(null);
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
 
   const fetchMarketBrief = async (refresh = false) => {
     setIsBriefLoading(true);
@@ -145,6 +149,18 @@ export default function App() {
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
 
+  // Global Cmd/Ctrl+K shortcut opens Command Palette
+  useEffect(() => {
+    const handleGlobalCmdK = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalCmdK);
+    return () => window.removeEventListener('keydown', handleGlobalCmdK);
+  }, []);
+
   // Close Stock Deep-Dive / Graph modal on Escape
   useEffect(() => {
     if (!isDeepDiveModalOpen) return;
@@ -168,7 +184,8 @@ export default function App() {
       isWhatsAppModalOpen ||
       isWhatsAppConfigOpen ||
       (isDeepDiveModalOpen && selectedStock) ||
-      isAuthModalOpen
+      isAuthModalOpen ||
+      isCommandOpen
     );
     document.body.style.overflow = anyModalOpen ? 'hidden' : '';
     return () => {
@@ -183,7 +200,8 @@ export default function App() {
     isWhatsAppConfigOpen,
     isDeepDiveModalOpen,
     selectedStock,
-    isAuthModalOpen
+    isAuthModalOpen,
+    isCommandOpen
   ]);
 
   // 1-Hour Inactivity Auto-Logout Watcher for Authenticated Users
@@ -309,6 +327,48 @@ export default function App() {
     }
   };
 
+  const fetchWatchlist = async () => {
+    setIsLoadingWatchlist(true);
+    try {
+      const res = await api.watchlist.getAll();
+      if (res?.success) setWatchlistItems(res.items || []);
+    } catch {}
+    finally {
+      setIsLoadingWatchlist(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWatchlist();
+  }, [currentUser]);
+
+  const watchlistSymbols = watchlistItems.map((i) => i.symbol);
+
+  const handleToggleWatchlist = async (sym) => {
+    if (!currentUser) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+    const clean = String(sym || '').toUpperCase();
+    const exists = watchlistSymbols.includes(clean);
+    if (exists) {
+      setWatchlistItems((prev) => prev.filter((x) => x.symbol !== clean));
+      try {
+        await api.watchlist.remove(clean);
+      } catch {
+        fetchWatchlist();
+      }
+    } else {
+      setWatchlistItems((prev) => [{ symbol: clean, alert_on_pivot: true, alert_on_score: true, min_score: 80 }, ...prev]);
+      try {
+        await api.watchlist.add({ symbol: clean, alert_on_pivot: true, alert_on_score: true, min_score: 80 });
+        fetchWatchlist();
+      } catch {
+        fetchWatchlist();
+      }
+    }
+  };
+
   const fetchLiveIpos = async (refresh = false) => {
     setIsLoadingLiveIpos(true);
     try {
@@ -395,7 +455,7 @@ export default function App() {
   const fetchRecentIpos = async (days = ipoDays, refresh = false) => {
     setIsLoadingIpos(true);
     try {
-      const json = await api.scan.getRecentIpos(days, 45, refresh);
+      const json = await api.scan.getRecentIpos(days, 100, refresh);
       if (json) setIpoData(json);
     } catch (e) {
       console.warn('IPO scan error:', e.message);
@@ -613,7 +673,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-gray-100 flex flex-col font-sans overflow-x-hidden">
+    <div className="min-h-screen bg-[#080b11] text-gray-100 flex flex-col font-sans overflow-x-clip w-full">
       {/* 1. Header Navbar */}
       <HeaderNavbar
         market={market}
@@ -697,6 +757,7 @@ export default function App() {
         onSearchSubmit={handleSearchSubmit}
         onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
         hideIndexChips={activeMainTab !== 'INDEX_SCAN'}
+        onOpenCommand={() => setIsCommandOpen(true)}
       />
 
       {/* Search Error Notification Banner */}
@@ -713,7 +774,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:px-5 sm:py-3 space-y-3">
+      <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:px-5 sm:py-3 space-y-3 overflow-x-clip">
         {/* Expanded AI Market Pulse Drawer (Only visible when toggled from Header) */}
         {isBriefOpen && (
           <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 space-y-2.5">
@@ -830,6 +891,12 @@ export default function App() {
                 <span className="sm:hidden">IPOs</span>
                 <span className="hidden sm:inline">IPO Tracker</span>
               </TabsTrigger>
+
+              <TabsTrigger value="WATCHLIST">
+                <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="sm:hidden">Watchlist ({watchlistItems.length})</span>
+                <span className="hidden sm:inline">My Watchlist ({watchlistItems.length})</span>
+              </TabsTrigger>
             </TabsList>
 
             {(activeMainTab === 'MONDAY_WATCHLIST' || activeMainTab === 'INDEX_SCAN' || activeMainTab === 'RECENT_IPOS') && (
@@ -863,6 +930,8 @@ export default function App() {
             selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
             isSandbox={demat?.mode === 'SANDBOX'}
             isMarketOpen={market?.is_market_open}
+            watchlistSymbols={watchlistSymbols}
+            onToggleWatchlist={handleToggleWatchlist}
           />
         )}
 
@@ -914,6 +983,8 @@ export default function App() {
                 useWeeklyRank={false}
                 isSandbox={demat?.mode === 'SANDBOX'}
                 isMarketOpen={market?.is_market_open}
+                watchlistSymbols={watchlistSymbols}
+                onToggleWatchlist={handleToggleWatchlist}
               />
             )}
           </div>
@@ -931,6 +1002,8 @@ export default function App() {
             onChangeSubTab={setIpoSubTab}
             searchQuery={searchQuery}
             selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
+            watchlistSymbols={watchlistSymbols}
+            onToggleWatchlist={handleToggleWatchlist}
             onChangeDays={(d) => {
               setIpoDays(d);
               fetchRecentIpos(d, false);
@@ -959,6 +1032,85 @@ export default function App() {
             onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
           />
         )}
+
+        {/* 5. Personal Watchlist & Smart Telegram Alerts */}
+        {activeMainTab === 'WATCHLIST' && (
+          <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-4 sm:p-5 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#1b2336]">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                  <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
+                  <span>Personal Watchlist &amp; Smart Telegram Alerts</span>
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Star any stock across scans. Automatically dispatches a Telegram alert (24h cooldown) on VCP Pivot Breakout or Confluence ≥ 80.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={fetchWatchlist}
+                disabled={isLoadingWatchlist}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 cursor-pointer self-start sm:self-center"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWatchlist ? 'animate-spin text-emerald-400' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {!currentUser ? (
+              <div className="py-10 text-center space-y-3">
+                <p className="text-xs font-mono text-gray-400">Sign in to save your Personal Watchlist and receive Telegram alerts.</p>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Sign In to Enable Watchlist
+                </button>
+              </div>
+            ) : watchlistItems.length === 0 ? (
+              <div className="py-10 text-center text-xs font-mono text-gray-400">
+                No starred stocks yet. Click the ⭐ icon on any stock row in Monday Top 15, Index Scanner, or IPO Tracker.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {watchlistItems.map((item) => (
+                  <div
+                    key={item.symbol}
+                    onClick={() => fetchStockEvaluation(item.symbol, true)}
+                    className="bg-[#0f1422] border border-[#1b2336] hover:border-emerald-500/40 rounded-xl p-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                  >
+                    <div>
+                      <div className="font-mono font-bold text-sm text-white">{item.symbol}</div>
+                      <div className="text-[11px] font-mono text-gray-400 mt-0.5">
+                        {item.ltp ? `LTP ₹${Number(item.ltp).toLocaleString('en-IN')}` : 'Live tracking'} • Score ≥ {item.min_score}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-mono">
+                        {item.alert_on_pivot && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">Pivot Alert</span>
+                        )}
+                        {item.alert_on_score && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25">Score Alert</span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleWatchlist(item.symbol);
+                      }}
+                      title="Remove from Watchlist"
+                      className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-400 hover:bg-red-500/15 hover:text-red-400 hover:border-red-500/35 transition-colors cursor-pointer"
+                    >
+                      <Star className="w-4 h-4 fill-current" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Stock Deep-Dive Modal Drawer (Opens on click, closes on Esc or backdrop click) */}
@@ -977,6 +1129,8 @@ export default function App() {
             <StockConfluenceCard
               stockData={selectedStock}
               dematMode={demat?.mode}
+              isWatchlisted={watchlistSymbols.includes(selectedStock.symbol)}
+              onToggleWatchlist={handleToggleWatchlist}
               holding={
                 demat?.holdings?.find((h) => h.symbol === selectedStock.symbol) ||
                 demat?.positions?.find((p) => p.symbol === selectedStock.symbol) ||
@@ -1081,9 +1235,40 @@ export default function App() {
         }}
       />
 
-      {/* Footer */}
-      <footer className="border-t border-[#1b2336] bg-[#0b0f19] py-3 px-4 text-center text-xs text-gray-500 font-mono">
-        PULSE91 DALAL STREET QUANT TERMINAL • SEBI REGISTERED BROKER GATEWAY • 5-PILLAR REJECTION MATRIX
+      <CommandPalette
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        mondayPicks={mondayData?.picks || []}
+        onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
+        onSelectIndex={(key) => {
+          setSelectedIndex(key);
+          handleScanIndex(key);
+        }}
+        onSelectTab={(tab) => {
+          setActiveMainTab(tab);
+          if (tab === 'INDEX_SCAN' && !indexScanResult) handleScanIndex(selectedIndex);
+          if (tab === 'RECENT_IPOS') {
+            if (!ipoData) fetchRecentIpos(ipoDays, false);
+            if (!liveIpos) fetchLiveIpos(false);
+          }
+        }}
+        onOpenNiftyChart={() => setIsNiftyChartOpen(true)}
+        onOpenDemat={() => setIsDematModalOpen(true)}
+        onToggleBrief={() => {
+          const next = !isBriefOpen;
+          setIsBriefOpen(next);
+          if (next && !marketBrief) fetchMarketBrief(false);
+        }}
+        onToggleTheme={toggleTheme}
+        theme={theme}
+      />
+
+      {/* Slim Quiet Status Footer */}
+      <footer className="border-t border-[#1b2336] bg-[#0b0f19] mt-2 py-3.5 px-4 sm:px-6 text-[11px] text-gray-500 font-mono">
+        <div className="max-w-[1850px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-1">
+          <span>Pulse91 Quant · 5-Pillar Engine · SEBI-Registered Broker Integrations</span>
+          <span>⌘K Command · / Filter · Analytical tool, not SEBI investment advice</span>
+        </div>
       </footer>
     </div>
   );

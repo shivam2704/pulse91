@@ -37,9 +37,15 @@ html[data-theme="light"] {
   --accent-primary-hover: #1E40AF;
 }
 
+html,
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body {
   background-color: var(--surface-canvas);
   color: var(--text-primary);
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -574,31 +580,37 @@ html[data-theme="light"] .text-gray-500,
 html[data-theme="light"] .text-slate-500 {
   color: #64748b !important;
 }
-html[data-theme="light"] .text-emerald-300,
-html[data-theme="light"] .text-emerald-400 {
+html[data-theme="light"] [class*="text-emerald-300"],
+html[data-theme="light"] [class*="text-emerald-400"] {
   color: #047857 !important;
 }
-html[data-theme="light"] .text-amber-300,
-html[data-theme="light"] .text-amber-400 {
+html[data-theme="light"] [class*="text-amber-300"],
+html[data-theme="light"] [class*="text-amber-400"] {
   color: #92400e !important;
 }
-html[data-theme="light"] .text-red-300,
-html[data-theme="light"] .text-red-400,
-html[data-theme="light"] .text-rose-400 {
+html[data-theme="light"] [class*="text-red-300"],
+html[data-theme="light"] [class*="text-red-400"],
+html[data-theme="light"] [class*="text-rose-400"] {
   color: #b91c1c !important;
 }
-html[data-theme="light"] .text-blue-300,
-html[data-theme="light"] .text-blue-400 {
+html[data-theme="light"] [class*="text-blue-300"],
+html[data-theme="light"] [class*="text-blue-400"] {
   color: #1e40af !important;
 }
-html[data-theme="light"] .text-purple-300,
-html[data-theme="light"] .text-purple-400 {
-  color: #5b21b6 !important;
+html[data-theme="light"] [class*="text-purple-300"],
+html[data-theme="light"] [class*="text-purple-400"],
+html[data-theme="light"] [class*="text-indigo-300"],
+html[data-theme="light"] [class*="text-indigo-400"] {
+  color: #3730a3 !important;
 }
-html[data-theme="light"] .text-sky-300,
-html[data-theme="light"] .text-sky-400,
-html[data-theme="light"] .text-cyan-300,
-html[data-theme="light"] .text-cyan-400 {
+html[data-theme="light"] [class*="text-pink-300"],
+html[data-theme="light"] [class*="text-pink-400"] {
+  color: #be185d !important;
+}
+html[data-theme="light"] [class*="text-sky-300"],
+html[data-theme="light"] [class*="text-sky-400"],
+html[data-theme="light"] [class*="text-cyan-300"],
+html[data-theme="light"] [class*="text-cyan-400"] {
   color: #0369a1 !important;
 }
 
@@ -674,48 +686,82 @@ html[data-theme="light"] button.p91-btn-muted:hover * {
 html[data-theme="light"] .p91-ring-track {
   color: #CBD5E1;
 }
-html[data-theme="light"] [class*="bg-amber-500/1"],
-html[data-theme="light"] [class*="bg-amber-500/2"] {
+html[data-theme="light"] [class^="bg-amber-500/1"],
+html[data-theme="light"] [class*=" bg-amber-500/1"],
+html[data-theme="light"] [class^="bg-amber-500/2"],
+html[data-theme="light"] [class*=" bg-amber-500/2"] {
   background-color: #fffbeb !important;
 }
-html[data-theme="light"] [class*="border-amber-500/"] {
+html[data-theme="light"] [class^="border-amber-500/"],
+html[data-theme="light"] [class*=" border-amber-500/"] {
   border-color: #fde68a !important;
 }
-html[data-theme="light"] [class*="bg-red-500/1"],
-html[data-theme="light"] [class*="bg-red-500/2"],
-html[data-theme="light"] [class*="bg-rose-500/1"],
-html[data-theme="light"] [class*="bg-rose-500/2"] {
+html[data-theme="light"] [class^="bg-red-500/1"],
+html[data-theme="light"] [class*=" bg-red-500/1"],
+html[data-theme="light"] [class^="bg-red-500/2"],
+html[data-theme="light"] [class*=" bg-red-500/2"],
+html[data-theme="light"] [class^="bg-rose-500/1"],
+html[data-theme="light"] [class*=" bg-rose-500/1"],
+html[data-theme="light"] [class^="bg-rose-500/2"],
+html[data-theme="light"] [class*=" bg-rose-500/2"] {
   background-color: #fef2f2 !important;
 }
-html[data-theme="light"] [class*="border-red-500/"],
-html[data-theme="light"] [class*="border-rose-500/"] {
+html[data-theme="light"] [class^="border-red-500/"],
+html[data-theme="light"] [class*=" border-red-500/"],
+html[data-theme="light"] [class^="border-rose-500/"],
+html[data-theme="light"] [class*=" border-rose-500/"] {
   border-color: #fecaca !important;
 }
-html[data-theme="light"] [class*="bg-blue-500/1"],
-html[data-theme="light"] [class*="bg-blue-500/2"] {
+html[data-theme="light"] [class^="bg-blue-500/1"],
+html[data-theme="light"] [class*=" bg-blue-500/1"],
+html[data-theme="light"] [class^="bg-blue-500/2"],
+html[data-theme="light"] [class*=" bg-blue-500/2"] {
   background-color: #eff6ff !important;
 }
-html[data-theme="light"] [class*="border-blue-500/"] {
+html[data-theme="light"] [class^="border-blue-500/"],
+html[data-theme="light"] [class*=" border-blue-500/"] {
   border-color: #bfdbfe !important;
 }
-html[data-theme="light"] [class*="bg-purple-500/1"],
-html[data-theme="light"] [class*="bg-purple-500/2"],
-html[data-theme="light"] [class*="bg-indigo-500/1"],
-html[data-theme="light"] [class*="bg-indigo-500/2"] {
-  background-color: #f5f3ff !important;
+html[data-theme="light"] [class^="bg-purple-500/1"],
+html[data-theme="light"] [class*=" bg-purple-500/1"],
+html[data-theme="light"] [class^="bg-purple-500/2"],
+html[data-theme="light"] [class*=" bg-purple-500/2"],
+html[data-theme="light"] [class^="bg-indigo-500/1"],
+html[data-theme="light"] [class*=" bg-indigo-500/1"],
+html[data-theme="light"] [class^="bg-indigo-500/2"],
+html[data-theme="light"] [class*=" bg-indigo-500/2"] {
+  background-color: #e0e7ff !important;
 }
-html[data-theme="light"] [class*="border-purple-500/"],
-html[data-theme="light"] [class*="border-indigo-500/"] {
-  border-color: #ddd6fe !important;
+html[data-theme="light"] [class^="border-purple-500/"],
+html[data-theme="light"] [class*=" border-purple-500/"],
+html[data-theme="light"] [class^="border-indigo-500/"],
+html[data-theme="light"] [class*=" border-indigo-500/"] {
+  border-color: #6366f1 !important;
 }
-html[data-theme="light"] [class*="bg-sky-500/1"],
-html[data-theme="light"] [class*="bg-sky-500/2"],
-html[data-theme="light"] [class*="bg-cyan-500/1"],
-html[data-theme="light"] [class*="bg-cyan-500/2"] {
+html[data-theme="light"] [class^="bg-pink-500/1"],
+html[data-theme="light"] [class*=" bg-pink-500/1"],
+html[data-theme="light"] [class^="bg-pink-500/2"],
+html[data-theme="light"] [class*=" bg-pink-500/2"] {
+  background-color: #fce7f3 !important;
+}
+html[data-theme="light"] [class^="border-pink-500/"],
+html[data-theme="light"] [class*=" border-pink-500/"] {
+  border-color: #ec4899 !important;
+}
+html[data-theme="light"] [class^="bg-sky-500/1"],
+html[data-theme="light"] [class*=" bg-sky-500/1"],
+html[data-theme="light"] [class^="bg-sky-500/2"],
+html[data-theme="light"] [class*=" bg-sky-500/2"],
+html[data-theme="light"] [class^="bg-cyan-500/1"],
+html[data-theme="light"] [class*=" bg-cyan-500/1"],
+html[data-theme="light"] [class^="bg-cyan-500/2"],
+html[data-theme="light"] [class*=" bg-cyan-500/2"] {
   background-color: #f0f9ff !important;
 }
-html[data-theme="light"] [class*="border-sky-500/"],
-html[data-theme="light"] [class*="border-cyan-500/"] {
+html[data-theme="light"] [class^="border-sky-500/"],
+html[data-theme="light"] [class*=" border-sky-500/"],
+html[data-theme="light"] [class^="border-cyan-500/"],
+html[data-theme="light"] [class*=" border-cyan-500/"] {
   border-color: #bae6fd !important;
 }
 
@@ -804,4 +850,34 @@ html[data-theme="light"] [class*="hover:bg-[#"]:hover {
 }
 html:not([data-theme="light"]) [class*="hover:bg-[#"]:hover {
   background-color: #1c273d !important;
+}
+
+/* ============================================================================
+   CMDK COMMAND PALETTE (⌘K)
+   ============================================================================ */
+.p91-cmdk-group [cmdk-group-heading] {
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+.p91-cmdk-item {
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+.p91-cmdk-item[data-selected="true"],
+.p91-cmdk-item:hover {
+  background-color: rgba(59, 130, 246, 0.15) !important;
+}
+html[data-theme="light"] input[cmdk-input] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #0F172A !important;
+}
+html[data-theme="light"] .p91-cmdk-item[data-selected="true"],
+html[data-theme="light"] .p91-cmdk-item:hover {
+  background-color: #DBEAFE !important;
+  color: #0F172A !important;
 }

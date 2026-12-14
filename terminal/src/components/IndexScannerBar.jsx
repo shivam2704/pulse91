@@ -26,7 +26,8 @@ export default function IndexScannerBar({
   onSearchChange,
   onSearchSubmit,
   onSelectStock,
-  hideIndexChips = false
+  hideIndexChips = false,
+  onOpenCommand
 }) {
   const [suggestions, setSuggestions] = useState({ indices: [], stocks: [] });
   const [isLoading, setIsLoading] = useState(false);
@@ -36,15 +37,12 @@ export default function IndexScannerBar({
   const moreContainerRef = useRef(null);
   const searchInputRef = useRef(null);
 
-  // Global keyboard shortcut: Cmd/Ctrl+K or '/' focuses search
+  // '/' focuses inline search filter; Cmd/Ctrl+K opens global Command Palette
   useEffect(() => {
     const handleKeyDown = (e) => {
       const tag = document.activeElement?.tagName?.toLowerCase();
       const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (!isTyping && e.key === '/') {
+      if (!isTyping && e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
@@ -211,9 +209,14 @@ export default function IndexScannerBar({
                 className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-14 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500/60"
               />
               {!searchQuery && (
-                <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1b2336] border border-[#2a3652] text-[10px] font-mono text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={() => onOpenCommand?.()}
+                  title="Open Command Palette (⌘K)"
+                  className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1b2336] hover:bg-[#232d44] border border-[#2a3652] text-[10px] font-mono text-gray-400 hover:text-white absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer transition-colors"
+                >
                   ⌘K
-                </kbd>
+                </button>
               )}
               {searchQuery && (
                 <button

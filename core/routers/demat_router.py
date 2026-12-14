@@ -33,11 +33,12 @@ def connect_user_broker(
     broker_upper = payload.broker.upper()
     try:
         if broker_upper == "GROWW":
-            if not payload.api_key or not payload.api_secret:
-                raise ValueError("Groww requires API Key and API Secret.")
+            if not payload.api_key or not (payload.api_secret or payload.totp_secret):
+                raise ValueError("Groww requires API Key and either API Secret or TOTP Secret.")
             adapter = broker_engine.get_adapter(user_account, "groww")
             adapter.api_key = payload.api_key
             adapter.secret = payload.api_secret
+            adapter.totp_secret = payload.totp_secret
             adapter.access_token = None
             adapter.client = None
             client = adapter.get_client()
@@ -46,7 +47,8 @@ def connect_user_broker(
             broker_engine.save_broker_connection(user_account, {
                 "broker": "GROWW",
                 "api_key": payload.api_key,
-                "api_secret": payload.api_secret
+                "api_secret": payload.api_secret,
+                "totp_secret": payload.totp_secret
             })
             raw_h = holdings.get("holdings", []) if isinstance(holdings, dict) else []
             return {

@@ -22,8 +22,8 @@ export default function HeaderNavbar({
   const isSandbox = demat?.mode === 'SANDBOX';
 
   return (
-    <header className="bg-[#0b0f19] border-b border-[#1b2336] sticky top-0 z-40 px-2 sm:px-4 py-2 select-none w-full">
-      <div className="w-full flex items-center justify-between gap-2 sm:gap-3">
+    <header className="bg-[#0b0f19] border-b border-[#1b2336] sticky top-0 z-40 px-2.5 sm:px-4 py-2 select-none w-full max-w-full overflow-x-clip">
+      <div className="w-full min-w-0 flex items-center justify-between gap-2">
         {/* Brand & Market Session Status */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-2">
@@ -50,8 +50,8 @@ export default function HeaderNavbar({
                 <span className={`font-medium ${market.is_market_open ? 'text-emerald-400' : 'text-gray-400'}`}>
                   {market.is_market_open ? 'NSE LIVE' : 'NSE CLOSED'}
                 </span>
-                <span className="hidden md:inline text-gray-600">|</span>
-                <span className="hidden md:inline font-mono text-gray-400 text-[11px]">
+                <span className="hidden 2xl:inline text-gray-600">|</span>
+                <span className="hidden 2xl:inline font-mono text-gray-400 text-[11px]">
                   {market.is_market_open ? '09:15 - 15:30' : 'Last close 15:30'}
                 </span>
               </>
@@ -65,7 +65,7 @@ export default function HeaderNavbar({
         </div>
 
         {/* Live Index Tickers (Middle) */}
-        <div className="hidden xl:flex items-center gap-2 text-xs whitespace-nowrap">
+        <div className="hidden xl:flex items-center gap-2 text-xs whitespace-nowrap min-w-0">
           <button
             type="button"
             onClick={onOpenNiftyChart}

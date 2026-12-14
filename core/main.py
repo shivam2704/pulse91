@@ -19,6 +19,7 @@ from .routers.scanner_router import router as scanner_router
 from .routers.demat_router import router as demat_router
 from .routers.trade_router import router as trade_router
 from .routers.alerts_router import router as alerts_router
+from .routers.watchlist_router import router as watchlist_router
 from .services import market_data_engine
 from .brokers import broker_engine, autotrader_engine
 
@@ -95,6 +96,7 @@ app.include_router(scanner_router)
 app.include_router(demat_router)
 app.include_router(trade_router)
 app.include_router(alerts_router)
+app.include_router(watchlist_router)
 
 
 @app.get("/health")
@@ -126,6 +128,20 @@ async def autotrader_background_worker():
             print("AutoTrader background cycle error:", e)
         await asyncio.sleep(4.0)
 
+async def watchlist_alert_worker():
+    """
+    Independent 5-minute worker checking starred watchlist triggers (Pivot Breakout & Confluence >= 80)
+    during NSE market hours, regardless of Auto-Trader active state.
+    """
+    from .services.watchlist_service import watchlist_service
+    while True:
+        try:
+            await asyncio.to_thread(watchlist_service.evaluate_watchlist_alerts)
+        except Exception as e:
+            print("Watchlist alert worker note:", e)
+        await asyncio.sleep(300.0)
+
+
 @app.on_event("startup")
 async def startup_event():
     from .services.migrations import run_migrations
@@ -133,6 +149,7 @@ async def startup_event():
     await asyncio.to_thread(run_migrations)
     asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache))
     asyncio.create_task(autotrader_background_worker())
+    asyncio.create_task(watchlist_alert_worker())
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen, ChevronUp, ChevronDown, Pencil, Check } from 'lucide-react';
+import { Zap, Play, Pause, RefreshCw, ShieldAlert, Target, ShoppingBag, ArrowUpRight, TrendingUp, TrendingDown, CheckCircle2, AlertCircle, PhoneCall, ShieldCheck, X, LogOut, Loader2, BookOpen, ChevronUp, ChevronDown, Pencil, Check, BarChart3 } from 'lucide-react';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
 import { api } from '../services/api';
 import { formatINR } from '../utils/formatters';
 import InfoTooltip from './InfoTooltip';
@@ -23,8 +24,9 @@ export default function PortfolioPositionsPanel({
   const [historyOrders, setHistoryOrders] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
   const [historyFilter, setHistoryFilter] = useState('ALL'); // 'ALL' | 'BUY' | 'SELL'
-  const [activeSubTab, setActiveSubTab] = useState('HOLDINGS'); // 'HOLDINGS' | 'SURVEILLANCE' | 'HISTORY'
+  const [activeSubTab, setActiveSubTab] = useState('HOLDINGS'); // 'HOLDINGS' | 'SURVEILLANCE' | 'JOURNAL' | 'HISTORY'
   const [rosterFilter, setRosterFilter] = useState('ALL'); // 'ALL' | 'NEAR_TARGET' | 'NEAR_SL'
   const [holdingsFilter, setHoldingsFilter] = useState('ALL'); // 'ALL' | 'PROFIT' | 'LOSS'
   const [holdingsSort, setHoldingsSort] = useState('DEFAULT'); // 'DEFAULT' | 'PNL_DESC' | 'PNL_ASC'
@@ -87,7 +89,10 @@ export default function PortfolioPositionsPanel({
 
   useEffect(() => {
     fetchOrderHistory();
-  }, [demat?.account_id, demat?.available_cash, demat?.holdings_count]);
+    api.trade.getAnalytics(demat?.mode)
+      .then((res) => { if (res?.success) setAnalytics(res); })
+      .catch(() => {});
+  }, [demat?.account_id, demat?.available_cash, demat?.holdings_count, demat?.mode]);
 
   const filterByQuery = (item) => {
     if (!searchQuery?.trim()) return true;
@@ -116,6 +121,18 @@ export default function PortfolioPositionsPanel({
 
   return (
     <div className="space-y-6">
+      {demat?.broker_auth_expired && (
+        <div className="bg-red-500/10 border border-red-500/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <strong className="text-red-300 block">Broker Session Expired ({demat.broker})</strong>
+              <span className="text-gray-300">{demat.broker_auth_error || 'Your daily broker API key/session expired. Reconnect via the broker badge in the top navbar (or add a TOTP Secret for auto-rotation).'}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1. Autonomous Quant Execution Controller */}
       <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-[#1b2336]">
@@ -295,6 +312,7 @@ export default function PortfolioPositionsPanel({
         {[
           { key: 'HOLDINGS', label: `Holdings & Positions (${holdings.length + positions.length})`, icon: ShoppingBag },
           { key: 'SURVEILLANCE', label: `Auto-Trader Surveillance (${managed.length})`, icon: ShieldCheck },
+          { key: 'JOURNAL', label: `Trade Journal (${analytics?.summary?.total_closed_trades || 0})`, icon: BarChart3 },
           { key: 'HISTORY', label: `Order History (${historyOrders.length})`, icon: BookOpen }
         ].map((tab) => {
           const Icon = tab.icon;
@@ -914,6 +932,131 @@ export default function PortfolioPositionsPanel({
           );
         })()}
       </div>
+      )}
+
+      {/* 3.5 FIFO Trade Journal & Cumulative Equity Curve */}
+      {activeSubTab === 'JOURNAL' && (
+        <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-5 shadow-xl space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#1b2336]">
+            <div>
+              <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-emerald-400" />
+                <span>Trade Journal &amp; Equity Curve</span>
+                <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded">
+                  FIFO Matched • {demat?.mode || 'SANDBOX'}
+                </span>
+              </h3>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Realized performance across closed BUY → SELL round-trips in this account mode.
+              </p>
+            </div>
+            {analytics?.summary?.unmatched_sells_count > 0 && (
+              <span className="text-[11px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded">
+                {analytics.summary.unmatched_sells_count} pre-existing Demat sell(s) excluded from Win Rate
+              </span>
+            )}
+          </div>
+
+          {(() => {
+            const sum = analytics?.summary || {};
+            const curve = analytics?.equity_curve || [];
+            const closed = analytics?.closed_trades || [];
+            const pnlPositive = (sum.total_realized_pnl || 0) >= 0;
+
+            return (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="bg-[#111622] border border-[#1b2336] rounded-lg p-3">
+                    <span className="text-[10px] text-gray-400 uppercase font-semibold block">Win Rate</span>
+                    <strong className="text-lg font-mono text-white">{sum.win_rate_pct ?? 0}%</strong>
+                    <span className="text-[11px] font-mono text-gray-400 block">
+                      {sum.wins || 0}W / {sum.losses || 0}L ({sum.total_closed_trades || 0} trades)
+                    </span>
+                  </div>
+                  <div className="bg-[#111622] border border-[#1b2336] rounded-lg p-3">
+                    <span className="text-[10px] text-gray-400 uppercase font-semibold block">Realized P&amp;L</span>
+                    <strong className={`text-lg font-mono ${pnlPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+                      {pnlPositive ? '+' : ''}₹{Number(sum.total_realized_pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </strong>
+                    <span className="text-[11px] font-mono text-gray-400 block">Closed round-trips</span>
+                  </div>
+                  <div className="bg-[#111622] border border-[#1b2336] rounded-lg p-3">
+                    <span className="text-[10px] text-gray-400 uppercase font-semibold block">Profit Factor</span>
+                    <strong className="text-lg font-mono text-blue-400">{sum.profit_factor ?? 0}</strong>
+                    <span className="text-[11px] font-mono text-gray-400 block">Gross Win / Gross Loss</span>
+                  </div>
+                  <div className="bg-[#111622] border border-[#1b2336] rounded-lg p-3">
+                    <span className="text-[10px] text-gray-400 uppercase font-semibold block">Avg Win / Loss</span>
+                    <strong className="text-sm font-mono text-emerald-400">+₹{Number(sum.avg_win_inr || 0).toLocaleString('en-IN')}</strong>
+                    <span className="text-xs font-mono text-red-400 block">-₹{Number(sum.avg_loss_inr || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+
+                {curve.length > 0 ? (
+                  <div className="bg-[#090d16] border border-[#1b2336] rounded-xl p-4">
+                    <span className="text-xs font-semibold text-gray-300 block mb-2">Cumulative Realized Equity Curve (₹)</span>
+                    <div className="h-48 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={curve}>
+                          <XAxis dataKey="label" tick={{ fill: '#64748b', fontSize: 10 }} />
+                          <YAxis tick={{ fill: '#64748b', fontSize: 10 }} />
+                          <Tooltip
+                            contentStyle={{ backgroundColor: '#0c101a', borderColor: '#1e2638', fontSize: '11px' }}
+                            formatter={(val) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Cumulative P&L']}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="cumulative_pnl"
+                            stroke={pnlPositive ? '#10b981' : '#ef4444'}
+                            fill={pnlPositive ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)'}
+                            strokeWidth={2}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-8 text-center text-xs font-mono text-gray-400 bg-[#090d16] border border-[#1b2336] rounded-xl">
+                    No closed BUY → SELL round-trips recorded yet in {demat?.mode || 'SANDBOX'} mode.
+                  </div>
+                )}
+
+                {closed.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-[#1b2336] text-[10px] font-mono uppercase text-gray-400">
+                          <th className="py-2 px-3">Symbol</th>
+                          <th className="py-2 px-3">Qty</th>
+                          <th className="py-2 px-3">Entry → Exit</th>
+                          <th className="py-2 px-3 text-right">Realized P&amp;L</th>
+                          <th className="py-2 px-3 text-right">Return</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#161d2d]">
+                        {closed.slice(0, 25).map((t, i) => (
+                          <tr key={`${t.symbol}-${i}`} className="hover:bg-[#121826]">
+                            <td className="py-2.5 px-3 font-mono font-bold text-white">{t.symbol}</td>
+                            <td className="py-2.5 px-3 font-mono text-gray-300">{t.quantity}</td>
+                            <td className="py-2.5 px-3 font-mono text-gray-300">
+                              ₹{t.entry_price} → ₹{t.exit_price}
+                            </td>
+                            <td className={`py-2.5 px-3 font-mono font-bold text-right ${t.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {t.pnl >= 0 ? '+' : ''}₹{t.pnl.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className={`py-2.5 px-3 font-mono text-right ${t.pnl_pct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                              {t.pnl_pct >= 0 ? '+' : ''}{t.pnl_pct}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       )}
 
       {/* 4. Real-Time Auto-Trader Execution Logs (Only shown when Auto-Trader has events) */}

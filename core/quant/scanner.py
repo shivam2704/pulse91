@@ -114,6 +114,11 @@ class IndexScannerEngine:
         }
 
         self._cached_monday_picks = response
+        try:
+            from ..services.track_record_service import track_record_service
+            track_record_service.record_weekly_snapshot(response)
+        except Exception:
+            pass
         return response
 
     def get_available_indices(self) -> List[Dict[str, Any]]:

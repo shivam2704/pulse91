@@ -53,7 +53,8 @@ export const api = {
     getIndices: () => request('/api/v1/scan/indices'),
     getRegime: () => request('/api/v1/scan/regime'),
     getMondayTop15: (refresh = false) => request(`/api/v1/scan/monday-top15${refresh ? '?refresh=true' : ''}`),
-    getRecentIpos: (days = 365, limit = 45, refresh = false) => {
+    getMondayTrackRecord: (weeks = 8) => request(`/api/v1/scan/monday-track-record?weeks=${weeks}`),
+    getRecentIpos: (days = 365, limit = 100, refresh = false) => {
       const params = new URLSearchParams({ days: String(days), limit: String(limit) });
       if (refresh) params.append('refresh', 'true');
       return request(`/api/v1/scan/ipos?${params.toString()}`);
@@ -72,6 +73,7 @@ export const api = {
     },
     getStockDeepDive: (symbol) => request(`/api/v1/scan/stock/${symbol}`),
     getShareholding: (symbol) => request(`/api/v1/scan/shareholding/${symbol}`),
+    getCorporateEvents: (symbol) => request(`/api/v1/scan/events/${symbol}`),
     explainStock: (symbol, refresh = false) => request(`/api/v1/scan/explain/${symbol}${refresh ? '?refresh=true' : ''}`),
     getMarketBrief: (refresh = false) => request(`/api/v1/scan/market-brief${refresh ? '?refresh=true' : ''}`),
     getCandles: (symbol, timeframe = 'D', count = null) => {
@@ -111,6 +113,7 @@ export const api = {
       body: JSON.stringify({ symbol })
     }),
     getHistory: () => request('/api/v1/trade/history'),
+    getAnalytics: (mode = null) => request(`/api/v1/trade/analytics${mode ? `?mode=${encodeURIComponent(mode)}` : ''}`),
     getAutotraderStatus: () => request('/api/v1/trade/autotrader/status'),
     toggleAutotrader: (isActive) => request('/api/v1/trade/autotrader/toggle', {
       method: 'POST',
@@ -149,6 +152,18 @@ export const api = {
     updateWhatsAppConfig: (config) => request('/api/v1/alerts/whatsapp/config', {
       method: 'POST',
       body: JSON.stringify(config)
+    })
+  },
+
+  // Personal Watchlist & Smart Alerts
+  watchlist: {
+    getAll: () => request('/api/v1/watchlist'),
+    add: (payload) => request('/api/v1/watchlist', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+    remove: (symbol) => request(`/api/v1/watchlist/${encodeURIComponent(symbol)}`, {
+      method: 'DELETE'
     })
   }
 };

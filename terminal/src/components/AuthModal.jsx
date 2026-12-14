@@ -80,7 +80,7 @@ export default function AuthModal({ isOpen, onClose, user, onAuthSuccess }) {
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2.5">
-            <span className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
               <ShieldCheck className="w-5 h-5" />
             </span>
             <div>
@@ -222,7 +222,7 @@ export default function AuthModal({ isOpen, onClose, user, onAuthSuccess }) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500 placeholder:text-gray-600"
+                    className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500 placeholder:text-gray-600"
                   />
                 </div>
               </div>
@@ -240,7 +240,7 @@ export default function AuthModal({ isOpen, onClose, user, onAuthSuccess }) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500 placeholder:text-gray-600"
+                    className="w-full bg-[#141a29] border border-[#222b40] rounded-lg pl-9 pr-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500 placeholder:text-gray-600"
                   />
                 </div>
               </div>

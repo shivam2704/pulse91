@@ -101,10 +101,11 @@ class BrokerEngine:
         """Re-hydrates isolated per-user broker adapter credentials from decrypted DB payload."""
         b = (creds.get("broker") or "").upper()
         try:
-            if b == "GROWW" and creds.get("api_key") and creds.get("api_secret"):
+            if b == "GROWW" and creds.get("api_key") and (creds.get("api_secret") or creds.get("totp_secret")):
                 adapter = self.get_adapter(account_id, "groww")
                 adapter.api_key = creds["api_key"]
-                adapter.secret = creds["api_secret"]
+                adapter.secret = creds.get("api_secret")
+                adapter.totp_secret = creds.get("totp_secret")
                 adapter.access_token = None
                 adapter.client = None
                 return True
@@ -233,6 +234,9 @@ class BrokerEngine:
         active_holdings = sess["holdings"]
         current_cash = sess["available_cash"]
 
+        broker_auth_expired = False
+        broker_auth_error = None
+
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = sess["broker_name"].lower()
             acc_id = sess["account_id"]
@@ -244,6 +248,8 @@ class BrokerEngine:
                         active_holdings = live_h
                     margins = adapter.fetch_live_margins()
                     current_cash = margins.get("available_cash", current_cash)
+                    broker_auth_expired = bool(getattr(adapter, "session_expired", False))
+                    broker_auth_error = getattr(adapter, "last_auth_error", None)
                 elif "dhan" in b_name:
                     adapter = self.get_adapter(acc_id, "dhan")
                     live_h = adapter.get_holdings()
@@ -344,7 +350,9 @@ class BrokerEngine:
             "holdings_count": len(holdings_data),
             "open_positions_count": len(positions_data),
             "holdings": holdings_data,
-            "positions": positions_data
+            "positions": positions_data,
+            "broker_auth_expired": broker_auth_expired,
+            "broker_auth_error": broker_auth_error
         }
 
     def _get_live_cash(self, account_id: str, broker_name: str, fallback: float) -> float:

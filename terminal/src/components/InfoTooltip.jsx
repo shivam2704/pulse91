@@ -4,8 +4,10 @@ import { Info } from 'lucide-react';
 /**
  * Lightweight hover/tap tooltip for explaining quant metrics and risk controls.
  */
-export default function InfoTooltip({ text, align = 'center' }) {
+export default function InfoTooltip({ text, align = 'center', side = 'top' }) {
   const [open, setOpen] = useState(false);
+
+  const sideClass = side === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2';
 
   const alignClass =
     align === 'left'
@@ -33,7 +35,7 @@ export default function InfoTooltip({ text, align = 'center' }) {
       </button>
       {open && (
         <span
-          className={`absolute bottom-full mb-2 ${alignClass} z-50 w-60 p-2.5 rounded-lg bg-[#0d1322] border border-[#2a3652] shadow-2xl text-[11px] font-normal normal-case tracking-normal text-gray-200 leading-relaxed pointer-events-none`}
+          className={`absolute ${sideClass} ${alignClass} z-50 w-60 p-2.5 rounded-lg bg-[#0d1322] border border-[#2a3652] shadow-2xl text-[11px] font-normal normal-case tracking-normal text-gray-200 leading-relaxed pointer-events-none`}
         >
           {text}
         </span>

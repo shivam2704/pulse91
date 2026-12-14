@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock, ShoppingCart, Briefcase } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ShieldCheck, Target, ArrowRight, TrendingUp, Layers, Percent, BarChart3, X, ChevronLeft, ChevronRight, Sparkles, RefreshCw, Lock, ShoppingCart, Briefcase, Star } from 'lucide-react';
 import StockCandleChart from './StockCandleChart';
 import StockOrderBookPanel from './StockOrderBookPanel';
 import { api } from '../services/api';
@@ -17,7 +17,9 @@ export default function StockConfluenceCard({
   onPrev,
   onNext,
   hasPrev,
-  hasNext
+  hasNext,
+  isWatchlisted = false,
+  onToggleWatchlist = null
 }) {
   if (!stockData) return null;
 
@@ -29,6 +31,7 @@ export default function StockConfluenceCard({
   const [aiError, setAiError] = useState(null);
   const [showOrderBook, setShowOrderBook] = useState(false); // Collapsed by default
   const [shareholding, setShareholding] = useState(null);
+  const [corporateEvents, setCorporateEvents] = useState([]);
 
   const fetchAiThesis = async (refresh = false) => {
     if (!symbol) return;
@@ -48,10 +51,16 @@ export default function StockConfluenceCard({
     let cancelled = false;
     fetchAiThesis(false);
     setShareholding(null);
+    setCorporateEvents([]);
     if (symbol) {
       api.scan.getShareholding(symbol)
         .then((res) => {
           if (!cancelled && res?.available) setShareholding(res);
+        })
+        .catch(() => {});
+      api.scan.getCorporateEvents(symbol)
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.events)) setCorporateEvents(res.events);
         })
         .catch(() => {});
     }
@@ -107,7 +116,7 @@ export default function StockConfluenceCard({
           <div className="text-right pr-4 border-r border-[#1b2336]">
             <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center justify-end gap-1">
               <span>5-Pillar Score</span>
-              <InfoTooltip text="Combines Market Regime, Relative Strength vs Nifty, Moving Averages/RSI/Volume, Accumulation Flow, and Fundamentals." align="right" />
+              <InfoTooltip text="Combines Market Regime, Relative Strength vs Nifty, Moving Averages/RSI/Volume, Accumulation Flow, and Fundamentals." align="right" side="bottom" />
             </div>
             <div className="flex items-baseline gap-1 justify-end font-mono mt-0.5">
               <span className="text-2xl font-bold text-white leading-none">{confluence_score}</span>
@@ -128,13 +137,29 @@ export default function StockConfluenceCard({
             }`}>
               {verdict}
             </span>
-            <button
-              onClick={() => onExecuteOrder(stockData)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm whitespace-nowrap cursor-pointer"
-            >
-              <ShoppingCart className="w-3.5 h-3.5" />
-              <span>1-Click Buy</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {onToggleWatchlist && (
+                <button
+                  type="button"
+                  onClick={() => onToggleWatchlist(symbol)}
+                  title={isWatchlisted ? 'Remove from Watchlist & Alerts' : 'Star to Watchlist (Pivot & Score Alerts)'}
+                  className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                    isWatchlisted
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                      : 'bg-[#161d2d] border-[#222d42] text-gray-400 hover:text-amber-300'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${isWatchlisted ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
+              )}
+              <button
+                onClick={() => onExecuteOrder(stockData)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm whitespace-nowrap cursor-pointer"
+              >
+                <ShoppingCart className="w-3.5 h-3.5" />
+                <span>1-Click Buy</span>
+              </button>
+            </div>
           </div>
 
           {onClose && (
@@ -175,6 +200,21 @@ export default function StockConfluenceCard({
         </div>
       </div>
 
+      {/* Upcoming NSE Corporate Events / Earnings Risk Guard */}
+      {corporateEvents.length > 0 && (
+        <div className="mt-3 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5 flex items-center gap-2.5 flex-wrap text-xs">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="font-semibold text-amber-300">Upcoming NSE Event:</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            {corporateEvents.slice(0, 3).map((ev, idx) => (
+              <span key={idx} className="font-mono text-[11px] bg-[#0d121c] border border-amber-500/25 px-2 py-0.5 rounded text-gray-200">
+                {ev.title} • {ev.date} ({ev.days_away === 0 ? 'Today' : `in ${ev.days_away}d`})
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Stock-Specific User Holding Bar (Shown only if user holds this stock) */}
       {holding && (() => {
         const qty = Number(holding.quantity || 0);
@@ -184,10 +224,10 @@ export default function StockConfluenceCard({
         const pnlPct = holding.pnl_pct != null ? Number(holding.pnl_pct) : (avgBuy > 0 ? ((curPrice - avgBuy) / avgBuy) * 100 : 0);
         const isPos = pnl >= 0;
         return (
-          <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-lg px-3.5 py-2.5 mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="bg-blue-500/10 border border-blue-500/25 rounded-lg px-3.5 py-2.5 mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-3 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 text-emerald-300 font-bold">
-                <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 text-blue-300 font-bold">
+                <Briefcase className="w-3.5 h-3.5 text-blue-400" />
                 <span>Your {dematMode === 'LIVE_DEMAT' ? 'Demat' : 'Sandbox'} Holding:</span>
               </span>
               <span className="font-mono text-white font-bold">{qty} Shares</span>
@@ -212,10 +252,10 @@ export default function StockConfluenceCard({
       })()}
 
       {/* AI Quant Thesis: Buy vs Wait against Confluence Score */}
-      <div className="bg-[#0f1524] border border-emerald-500/25 rounded-lg p-3.5 mt-3 text-xs">
+      <div className="bg-[#0f1524] border border-[#1e273d] rounded-lg p-3.5 mt-3 text-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1b2438]">
           <div className="flex items-center gap-2 flex-wrap">
-            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+            <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
             <span className="font-bold text-white">AI Quant Thesis — Buy vs Wait</span>
             {aiThesis?.action_verdict && (
               <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
@@ -232,7 +272,7 @@ export default function StockConfluenceCard({
 
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 text-[10px] font-mono text-gray-400 bg-[#141b2c] border border-[#222c42] px-2 py-0.5 rounded" title="Your Demat cash, holdings, and orders are never shared with AI">
-              <Lock className="w-2.5 h-2.5 text-emerald-400" />
+              <Lock className="w-2.5 h-2.5 text-blue-400" />
               Public Telemetry Only
             </span>
             <button
@@ -360,92 +400,142 @@ export default function StockConfluenceCard({
         </div>
       )}
 
-      {/* 5-Pillar Scorecard Grid */}
+      {/* 5-Pillar Scorecard Grid (with integrated progress bars, zero duplication) */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-3 mt-4 text-xs">
         {/* Pillar 1 */}
-        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1b2336] mb-2">
-            <span className="text-gray-400 font-semibold text-[11px]">1. Market Regime</span>
-            <span className="font-mono font-bold text-white">{pillars?.pillar_1_market_regime?.score}/20</span>
-          </div>
-          <div className="text-[11px] text-gray-300 space-y-1">
-            <p className="text-emerald-400 font-medium">
-              ✓ {pillars?.pillar_1_market_regime?.details?.nifty_trend}
-            </p>
-            {pillars?.pillar_1_market_regime?.details?.trend_strength && (
-              <p className="text-gray-400">
-                Strength: {pillars.pillar_1_market_regime.details.trend_strength}
-              </p>
-            )}
-          </div>
-        </div>
+        {(() => {
+          const s = Number(pillars?.pillar_1_market_regime?.score || 0);
+          const pct = Math.min(100, Math.round((s / 20) * 100));
+          const barCls = pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-600' : 'bg-amber-500';
+          return (
+            <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-gray-400 font-semibold text-[11px]">1. Market Regime</span>
+                <span className="font-mono font-bold text-white">{s}/20</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
+                <div className={`h-full rounded-full ${barCls}`} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-[11px] text-gray-300 space-y-1">
+                <p className="text-emerald-400 font-medium">
+                  ✓ {pillars?.pillar_1_market_regime?.details?.nifty_trend}
+                </p>
+                {pillars?.pillar_1_market_regime?.details?.trend_strength && (
+                  <p className="text-gray-400">
+                    Strength: {pillars.pillar_1_market_regime.details.trend_strength}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pillar 2 */}
-        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1b2336] mb-2">
-            <span className="text-gray-400 font-semibold text-[11px]">2. Sector RS</span>
-            <span className="font-mono font-bold text-white">{pillars?.pillar_2_sector_momentum?.score}/20</span>
-          </div>
-          <div className="text-[11px] text-gray-300 space-y-1">
-            <p className="text-emerald-400 font-medium">
-              ✓ RS: {pillars?.pillar_2_sector_momentum?.details?.relative_strength_vs_nifty ?? '—'}x vs Nifty
-            </p>
-            <p className="text-gray-400 text-[10px]">
-              {pillars?.pillar_2_sector_momentum?.details?.quadrant}
-            </p>
-          </div>
-        </div>
+        {(() => {
+          const s = Number(pillars?.pillar_2_sector_momentum?.score || 0);
+          const pct = Math.min(100, Math.round((s / 20) * 100));
+          const barCls = pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-600' : 'bg-amber-500';
+          return (
+            <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-gray-400 font-semibold text-[11px]">2. Sector RS</span>
+                <span className="font-mono font-bold text-white">{s}/20</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
+                <div className={`h-full rounded-full ${barCls}`} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-[11px] text-gray-300 space-y-1">
+                <p className="text-emerald-400 font-medium">
+                  ✓ RS: {pillars?.pillar_2_sector_momentum?.details?.relative_strength_vs_nifty ?? '—'}x vs Nifty
+                </p>
+                <p className="text-gray-400 text-[10px]">
+                  {formatHorizon(pillars?.pillar_2_sector_momentum?.details?.quadrant)}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pillar 3 */}
-        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1b2336] mb-2">
-            <span className="text-gray-400 font-semibold text-[11px]">3. Technicals</span>
-            <span className="font-mono font-bold text-white">{pillars?.pillar_3_technical_structure?.score}/25</span>
-          </div>
-          <div className="text-[11px] text-gray-300 space-y-1">
-            <p className="text-emerald-400 font-medium">
-              ✓ {pillars?.pillar_3_technical_structure?.details?.supertrend}
-            </p>
-            <p className="text-gray-400">
-              RSI: {pillars?.pillar_3_technical_structure?.details?.rsi_14}
-            </p>
-            <p className="text-gray-400">
-              Volume: {pillars?.pillar_3_technical_structure?.details?.volume_surge}
-            </p>
-          </div>
-        </div>
+        {(() => {
+          const s = Number(pillars?.pillar_3_technical_structure?.score || 0);
+          const pct = Math.min(100, Math.round((s / 25) * 100));
+          const barCls = pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-600' : 'bg-amber-500';
+          return (
+            <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-gray-400 font-semibold text-[11px]">3. Technicals</span>
+                <span className="font-mono font-bold text-white">{s}/25</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
+                <div className={`h-full rounded-full ${barCls}`} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-[11px] text-gray-300 space-y-1">
+                <p className="text-emerald-400 font-medium">
+                  ✓ {pillars?.pillar_3_technical_structure?.details?.supertrend}
+                </p>
+                <p className="text-gray-400">
+                  RSI: {pillars?.pillar_3_technical_structure?.details?.rsi_14}
+                </p>
+                <p className="text-gray-400">
+                  Volume: {pillars?.pillar_3_technical_structure?.details?.volume_surge}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pillar 4 */}
-        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1b2336] mb-2">
-            <span className="text-gray-400 font-semibold text-[11px]">4. Delivery / F&O</span>
-            <span className="font-mono font-bold text-white">{pillars?.pillar_4_institutional_footprint?.score}/20</span>
-          </div>
-          <div className="text-[11px] text-gray-300 space-y-1">
-            <p className="text-emerald-400 font-medium">
-              ✓ Delivery: {pillars?.pillar_4_institutional_footprint?.details?.delivery_percentage}
-            </p>
-            <p className="text-gray-400">
-              PCR: {pillars?.pillar_4_institutional_footprint?.details?.option_pcr}
-            </p>
-          </div>
-        </div>
+        {(() => {
+          const s = Number(pillars?.pillar_4_institutional_footprint?.score || 0);
+          const pct = Math.min(100, Math.round((s / 20) * 100));
+          const barCls = pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-600' : 'bg-amber-500';
+          return (
+            <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-gray-400 font-semibold text-[11px]">4. Delivery / F&O</span>
+                <span className="font-mono font-bold text-white">{s}/20</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
+                <div className={`h-full rounded-full ${barCls}`} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-[11px] text-gray-300 space-y-1">
+                <p className="text-emerald-400 font-medium">
+                  ✓ Delivery: {pillars?.pillar_4_institutional_footprint?.details?.delivery_percentage}
+                </p>
+                <p className="text-gray-400">
+                  PCR: {pillars?.pillar_4_institutional_footprint?.details?.option_pcr}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Pillar 5 */}
-        <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
-          <div className="flex items-center justify-between pb-2 border-b border-[#1b2336] mb-2">
-            <span className="text-gray-400 font-semibold text-[11px]">5. Fundamentals</span>
-            <span className="font-mono font-bold text-white">{pillars?.pillar_5_fundamental_health?.score}/15</span>
-          </div>
-          <div className="text-[11px] text-gray-300 space-y-1">
-            <p className="text-emerald-400 font-medium">
-              ✓ YoY PAT: {pillars?.pillar_5_fundamental_health?.details?.pat_growth_yoy}
-            </p>
-            <p className="text-gray-400 text-[10px]">
-              {pillars?.pillar_5_fundamental_health?.details?.earnings_calendar}
-            </p>
-          </div>
-        </div>
+        {(() => {
+          const s = Number(pillars?.pillar_5_fundamental_health?.score || 0);
+          const pct = Math.min(100, Math.round((s / 15) * 100));
+          const barCls = pct >= 85 ? 'bg-emerald-500' : pct >= 65 ? 'bg-blue-600' : 'bg-amber-500';
+          return (
+            <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-gray-400 font-semibold text-[11px]">5. Fundamentals</span>
+                <span className="font-mono font-bold text-white">{s}/15</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
+                <div className={`h-full rounded-full ${barCls}`} style={{ width: `${pct}%` }} />
+              </div>
+              <div className="text-[11px] text-gray-300 space-y-1">
+                <p className="text-emerald-400 font-medium">
+                  ✓ YoY PAT: {pillars?.pillar_5_fundamental_health?.details?.pat_growth_yoy}
+                </p>
+                <p className="text-gray-400 text-[10px]">
+                  {pillars?.pillar_5_fundamental_health?.details?.earnings_calendar}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Minervini VCP & CANSLIM Reverse-Engineered Section */}
@@ -457,7 +547,7 @@ export default function StockConfluenceCard({
               Mark Minervini VCP
             </span>
             <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold">
-              {minervini_vcp?.execution_state || 'READY'}
+              {formatHorizon(minervini_vcp?.execution_state || 'READY')}
             </span>
           </div>
           <div className="space-y-1 text-[11px] text-gray-300">

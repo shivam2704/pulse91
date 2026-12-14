@@ -6,12 +6,13 @@ const BROKERS_CONFIG = {
   Groww: {
     id: 'Groww',
     name: 'Groww Trade API',
-    tagline: 'Official growwapi SDK (API Key + Secret)',
+    tagline: 'Official growwapi SDK (API Key + Secret or TOTP Auto-Rotation)',
     portalUrl: 'https://groww.in/trade-api',
-    helpGuide: 'Go to groww.in/trade-api -> Generate API Key & Secret. The token exchange happens dynamically.',
+    helpGuide: 'Go to groww.in/trade-api -> Generate API Key & Secret (daily approval) OR TOTP API Key + TOTP Secret (auto-rotates daily).',
     fields: [
       { key: 'apiKey', label: 'Groww API Key (JWT Header)', placeholder: 'Paste eyJraWQiOi... token', type: 'text', icon: Key },
-      { key: 'apiSecret', label: 'Groww API Secret', placeholder: 'Paste 32-char Secret Key', type: 'password', icon: Lock }
+      { key: 'apiSecret', label: 'Groww API Secret (Optional if TOTP Secret given)', placeholder: 'Paste 32-char Secret Key', type: 'password', icon: Lock, optional: true },
+      { key: 'totp', label: 'Groww TOTP Secret (Optional — Auto-Daily Rotation)', placeholder: 'Base32 TOTP secret for zero-relogin rotation', type: 'password', icon: Smartphone, optional: true }
     ]
   },
   DhanHQ: {
@@ -133,7 +134,7 @@ export default function ConnectBrokerModal({
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
               <ShieldCheck className="w-4 h-4" />
             </span>
             <div>
@@ -202,7 +203,7 @@ export default function ConnectBrokerModal({
                       }}
                       className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all text-center ${
                         isSelected
-                          ? 'bg-emerald-500/15 border-emerald-500/80 text-emerald-300'
+                          ? 'bg-blue-500/15 border-blue-500 text-blue-300'
                           : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200 hover:bg-[#161e30]'
                       }`}
                     >
@@ -221,7 +222,7 @@ export default function ConnectBrokerModal({
                   href={currentBroker.portalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-emerald-400 hover:underline"
+                  className="flex items-center gap-1 text-[11px] text-blue-400 hover:underline"
                 >
                   <span>API Portal</span>
                   <ExternalLink className="w-3 h-3" />
@@ -250,8 +251,8 @@ export default function ConnectBrokerModal({
                         value={formData[field.key] || ''}
                         onChange={(e) => handleInputChange(field.key, e.target.value)}
                         placeholder={field.placeholder}
-                        required
-                        className="w-full bg-[#121724] border border-[#1e2638] rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500/80 font-mono transition-colors"
+                        required={!field.optional}
+                        className="w-full bg-[#121724] border border-[#1e2638] rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500/80 font-mono transition-colors"
                       />
                     </div>
                   </div>

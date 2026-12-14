@@ -5,34 +5,71 @@ Live Groww Trade API Integration using official growwapi SDK
 
 import os
 import time
+import logging
 from typing import Dict, List, Any, Optional
 from growwapi import GrowwAPI
+
+logger = logging.getLogger("pulse91.groww")
+
 
 class GrowwTradeApiAdapter:
     def __init__(self):
         # Read securely from local environment variables only (never hardcoded in source!)
         self.api_key: Optional[str] = os.getenv("GROWW_API_KEY")
         self.secret: Optional[str] = os.getenv("GROWW_API_SECRET")
+        self.totp_secret: Optional[str] = os.getenv("GROWW_TOTP_SECRET")
         self.access_token: Optional[str] = None
         self.token_expiry: float = 0
         self.client: Optional[GrowwAPI] = None
         self.last_known_holdings: List[Dict[str, Any]] = []
         self.last_known_cash: float = 0.0
+        self.session_expired: bool = False
+        self.last_auth_error: Optional[str] = None
+
+    @staticmethod
+    def _extract_token(resp: Any) -> Optional[str]:
+        if isinstance(resp, str) and resp.strip():
+            return resp.strip()
+        if isinstance(resp, dict):
+            for key in ("token", "access_token", "jwt"):
+                val = resp.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            data = resp.get("data")
+            if isinstance(data, dict):
+                for key in ("token", "access_token"):
+                    val = data.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        return None
 
     def get_client(self) -> GrowwAPI:
-        """Initializes or refreshes the live authenticated GrowwAPI client."""
-        if not self.api_key or not self.secret:
-            raise ValueError("Groww credentials not set. Please connect your API Key and Secret via 'Connect Broker' in the Terminal.")
+        """Initializes or refreshes the live authenticated GrowwAPI client (supports TOTP auto-rotation or Approval secret)."""
+        if not self.api_key or not (self.secret or self.totp_secret):
+            raise ValueError("Groww credentials not set. Please connect your API Key and Secret (or TOTP Secret) via 'Connect Broker'.")
         now = time.time()
         if not self.client or not self.access_token or now >= self.token_expiry:
             try:
-                token = GrowwAPI.get_access_token(api_key=self.api_key, secret=self.secret)
+                if self.totp_secret:
+                    import pyotp
+                    totp_code = pyotp.TOTP(self.totp_secret.strip()).now()
+                    raw_resp = GrowwAPI.get_access_token(api_key=self.api_key, totp=totp_code)
+                else:
+                    raw_resp = GrowwAPI.get_access_token(api_key=self.api_key, secret=self.secret)
+                token = self._extract_token(raw_resp)
+                if not token:
+                    raise ValueError("Groww did not return a valid session token.")
                 self.access_token = token
-                self.token_expiry = now + (20 * 3600) # Valid for 20 hours
+                self.token_expiry = now + (20 * 3600)  # Valid for 20 hours
                 self.client = GrowwAPI(token)
+                self.session_expired = False
+                self.last_auth_error = None
             except Exception as e:
-                print("Groww token refresh error, trying direct API key:", e)
-                self.client = GrowwAPI(self.api_key)
+                err_msg = str(e)
+                self.session_expired = True
+                self.last_auth_error = "Groww API key/session expired. Please re-approve or reconnect." if ("401" in err_msg or "403" in err_msg or "expired" in err_msg.lower() or "unauthorized" in err_msg.lower()) else err_msg
+                logger.warning(f"Groww token refresh error: {err_msg}")
+                raise ValueError(self.last_auth_error) from e
         return self.client
 
     def fetch_live_holdings(self) -> List[Dict[str, Any]]:
@@ -61,10 +98,19 @@ class GrowwTradeApiAdapter:
                 })
             if cleaned:
                 self.last_known_holdings = cleaned
+                self.session_expired = False
+                self.last_auth_error = None
                 return cleaned
+            self.session_expired = False
+            self.last_auth_error = None
             return self.last_known_holdings
         except Exception as e:
-            print("Failed to fetch live Groww holdings, using last known synced snapshot:", e)
+            err_l = str(e).lower()
+            if any(k in err_l for k in ("401", "403", "expired", "unauthorized", "token")):
+                self.session_expired = True
+                self.access_token = None
+                self.last_auth_error = "Groww session expired. Please reconnect your broker key."
+            logger.warning(f"Failed to fetch live Groww holdings: {e}")
             return self.last_known_holdings
 
     def fetch_live_margins(self) -> Dict[str, Any]:
@@ -80,6 +126,11 @@ class GrowwTradeApiAdapter:
                 "raw": margins
             }
         except Exception as e:
+            err_l = str(e).lower()
+            if any(k in err_l for k in ("401", "403", "expired", "unauthorized", "token")):
+                self.session_expired = True
+                self.access_token = None
+                self.last_auth_error = "Groww session expired. Please reconnect your broker key."
             return {"available_cash": self.last_known_cash, "net_margin_used": 0.0}
 
     def fetch_live_positions(self) -> List[Dict[str, Any]]:

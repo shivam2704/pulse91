@@ -146,10 +146,20 @@ def get_monday_weekly_top15(refresh: bool = False):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@router.get("/monday-track-record")
+def get_monday_track_record(weeks: int = Query(8, ge=1, le=26)):
+    """
+    Returns historical Monday Top 15 weekly snapshots evaluated against live LTP & NIFTY 50 alpha.
+    """
+    from ..services.track_record_service import track_record_service
+    data = track_record_service.get_track_record(weeks=weeks)
+    return {"success": True, **data}
+
 @router.get("/ipos")
 def get_recent_ipos(
     days: int = Query(365, ge=7, le=365, description="Lookback window in days (max 365)"),
-    limit: int = Query(45, ge=5, le=80, description="Max recent IPOs to evaluate"),
+    limit: int = Query(100, ge=5, le=150, description="Max recent IPOs to evaluate"),
     refresh: bool = False
 ):
     """
@@ -245,6 +255,16 @@ def get_stock_shareholding(symbol: str):
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Shareholding lookup failed: {str(e)}")
+
+
+@router.get("/events/{symbol}")
+def get_stock_corporate_events(symbol: str):
+    """
+    Returns upcoming NSE Financial Results & Corporate Actions (Ex-Dates) within 30 days.
+    Fail-open: returns empty events list if NSE is unavailable.
+    """
+    data = market_data_engine.get_corporate_events(symbol)
+    return {"success": True, **data}
 
 @router.get("/explain/{symbol}")
 def explain_stock_confluence(symbol: str, refresh: bool = False):
