@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Wallet, ShieldCheck, ArrowUpRight, ArrowDownRight, Layers, AlertTriangle, RotateCcw, LogOut, ExternalLink } from 'lucide-react';
 import { formatINR } from '../utils/formatters';
+import InfoTooltip from './InfoTooltip';
 
 export default function DematPortfolioModal({
   isOpen,
@@ -145,7 +146,10 @@ export default function DematPortfolioModal({
             </div>
 
             <div className="bg-[#101524] border border-[#1b2336] rounded-xl p-3.5 flex flex-col justify-between">
-              <span className="text-[11px] font-medium text-gray-400">Available Cash Margin</span>
+              <span className="text-[11px] font-medium text-gray-400 inline-flex items-center gap-1">
+                <span>Available Cash Margin</span>
+                <InfoTooltip side="bottom" text="Unallocated cash ready for new CNC/MIS orders. Invested positions are tracked separately." />
+              </span>
               <span className="text-lg font-mono font-bold text-emerald-400 tracking-tight mt-1 truncate">
                 {formatINR(available_cash)}
               </span>

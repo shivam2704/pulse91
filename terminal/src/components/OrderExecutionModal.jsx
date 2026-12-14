@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, ShieldCheck, AlertTriangle, Calculator, ArrowRight, TrendingUp, TrendingDown, Percent, Info, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
+import InfoTooltip from './InfoTooltip';
 
 export default function OrderExecutionModal({
   isOpen,
@@ -335,6 +336,7 @@ export default function OrderExecutionModal({
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-blue-400" />
                   <span className="font-bold text-gray-200">Institutional Risk Protection (GTT OCO)</span>
+                  <InfoTooltip text="One-Cancels-Other bracket: automatically books profit at Target 1 or exits at Stop-Loss if triggered." />
                 </div>
                 <button
                   type="button"

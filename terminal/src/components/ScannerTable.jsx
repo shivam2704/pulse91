@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   createColumnHelper,
   createSortedRowModel,
@@ -165,6 +165,11 @@ export default function ScannerTable({
   const [viewMode, setViewMode] = useState('TABLE'); // 'TABLE' | 'CARDS'
   const [expandedScoreSymbol, setExpandedScoreSymbol] = useState(null);
 
+  const onBuyStockRef = useRef(onBuyStock);
+  onBuyStockRef.current = onBuyStock;
+  const onToggleWatchlistRef = useRef(onToggleWatchlist);
+  onToggleWatchlistRef.current = onToggleWatchlist;
+
   const strongCount = useMemo(() => stocks.filter((s) => s.verdict === 'STRONG BUY').length, [stocks]);
   const momentumCount = useMemo(() => stocks.filter((s) => s.verdict?.includes('MOMENTUM')).length, [stocks]);
 
@@ -258,7 +263,7 @@ export default function ScannerTable({
         header: () => (
           <span className="inline-flex items-center justify-end gap-1">
             <span>Score</span>
-            <InfoTooltip text="Click any score to inspect all 5 Pillars: Market Regime (20), Sector RS (20), Technicals (25), Delivery/Flow (20), Fundamentals (15)." />
+            <InfoTooltip side="bottom" text="Click any score to inspect all 5 Pillars: Market Regime (20), Sector RS (20), Technicals (25), Delivery/Flow (20), Fundamentals (15)." />
           </span>
         ),
         meta: { thClass: 'w-[114px] text-right', tdClass: 'text-right' },
@@ -315,7 +320,7 @@ export default function ScannerTable({
         header: () => (
           <span className="inline-flex items-center gap-1">
             <span>Buy Zone</span>
-            <InfoTooltip text="Ideal entry band (-0.2% to +0.4% around LTP) to avoid chasing extended breakouts." />
+            <InfoTooltip side="bottom" text="Ideal entry band (-0.2% to +0.4% around LTP) to avoid chasing extended breakouts." />
           </span>
         ),
         meta: { thClass: 'w-[156px]', tdClass: 'font-mono text-gray-300 text-[11px] whitespace-nowrap' },
@@ -338,8 +343,13 @@ export default function ScannerTable({
       }),
       columnHelper.accessor((row) => row.trade_plan?.stop_loss_price ?? 0, {
         id: 'stop_loss',
-        header: 'Stop-Loss',
-        meta: { thClass: 'w-[96px] text-right', tdClass: 'font-mono text-right whitespace-nowrap' },
+        header: () => (
+          <span className="inline-flex items-center justify-end gap-1">
+            <span>Stop-Loss</span>
+            <InfoTooltip side="bottom" text="14-day ATR volatility-adjusted protective stop-loss below entry to cap downside risk." />
+          </span>
+        ),
+        meta: { thClass: 'w-[100px] text-right', tdClass: 'font-mono text-right whitespace-nowrap' },
         cell: ({ row }) => {
           const { slPrice, slPct } = getStopLossData(row.original);
           return (
@@ -355,7 +365,7 @@ export default function ScannerTable({
         header: () => (
           <span className="inline-flex items-center justify-end gap-1">
             <span>Target 1</span>
-            <InfoTooltip text="Volatility-scaled Risk-Reward target derived from 14-day ATR Stop-Loss." align="right" />
+            <InfoTooltip side="bottom" text="Volatility-scaled Risk-Reward target derived from 14-day ATR Stop-Loss." align="right" />
           </span>
         ),
         meta: { thClass: 'w-[96px] text-right', tdClass: 'font-mono text-right whitespace-nowrap' },
@@ -372,17 +382,17 @@ export default function ScannerTable({
       columnHelper.display({
         id: 'actions',
         header: 'Action',
-        meta: { thClass: 'w-[108px] text-right', tdClass: 'text-right' },
+        meta: { thClass: 'w-[132px] text-right', tdClass: 'text-right' },
         cell: ({ row }) => {
           const stock = row.original;
           const caution = isCautionVerdict(stock.verdict);
           const isStarred = watchlistSymbols.includes(stock.symbol);
           return (
             <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {onToggleWatchlist && (
+              {onToggleWatchlistRef.current && (
                 <button
                   type="button"
-                  onClick={() => onToggleWatchlist(stock.symbol)}
+                  onClick={() => onToggleWatchlistRef.current?.(stock.symbol)}
                   title={isStarred ? 'Remove from Watchlist & Alerts' : 'Star to Watchlist (Pivot & Score Alerts)'}
                   className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
                     isStarred
@@ -394,7 +404,7 @@ export default function ScannerTable({
                 </button>
               )}
               <button
-                onClick={() => onBuyStock(stock)}
+                onClick={() => onBuyStockRef.current?.(stock)}
                 title={
                   caution
                     ? `Caution: ${stock.verdict} setup — review Stop-Loss before entering`
@@ -418,7 +428,7 @@ export default function ScannerTable({
         },
       }),
     ],
-    [expandedScoreSymbol, buyLabel, isSandbox, isMarketOpen, onBuyStock, watchlistSymbols, onToggleWatchlist]
+    [expandedScoreSymbol, buyLabel, isSandbox, isMarketOpen, watchlistSymbols]
   );
 
   const columnVisibility = useMemo(() => ({ verdict: !allSameVerdict }), [allSameVerdict]);

@@ -25,7 +25,40 @@ import {
 } from './services/supabaseAuth';
 import { api } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
-import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star } from 'lucide-react';
+import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star, Sun, Moon, Command as CommandIcon } from 'lucide-react';
+
+function getNextNseOpenLabel() {
+  try {
+    const now = new Date();
+    const istParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type) => istParts.find((p) => p.type === type)?.value;
+    const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const dow = dayMap[get('weekday')] ?? now.getDay();
+    const hour = Number(get('hour') ?? 0);
+    const minute = Number(get('minute') ?? 0);
+    const nowMins = hour * 60 + minute;
+    const openMins = 9 * 60 + 15;
+
+    let daysAhead = 0;
+    if (dow === 6) daysAhead = 2; // Sat -> Mon
+    else if (dow === 0) daysAhead = 1; // Sun -> Mon
+    else if (nowMins >= openMins) {
+      daysAhead = dow === 5 ? 3 : 1; // Fri after open -> Mon, else tomorrow
+    }
+    const diffMins = daysAhead * 1440 + (openMins - nowMins);
+    const h = Math.floor(diffMins / 60);
+    const m = diffMins % 60;
+    return h >= 24 ? `Opens Mon 09:15 IST` : `Opens in ${h}h ${String(m).padStart(2, '0')}m`;
+  } catch {
+    return 'Opens 09:15 IST';
+  }
+}
 
 export default function App() {
   const [market, setMarket] = useState(null);
@@ -89,6 +122,12 @@ export default function App() {
   const [isBriefLoading, setIsBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState(null);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [nextOpenLabel, setNextOpenLabel] = useState(() => getNextNseOpenLabel());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNextOpenLabel(getNextNseOpenLabel()), 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchMarketBrief = async (refresh = false) => {
     setIsBriefLoading(true);
@@ -1263,11 +1302,60 @@ export default function App() {
         theme={theme}
       />
 
-      {/* Slim Quiet Status Footer */}
-      <footer className="border-t border-[#1b2336] bg-[#0b0f19] mt-2 py-3.5 px-4 sm:px-6 text-[11px] text-gray-500 font-mono">
-        <div className="max-w-[1850px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-1">
-          <span>Pulse91 Quant · 5-Pillar Engine · SEBI-Registered Broker Integrations</span>
-          <span>⌘K Command · / Filter · Analytical tool, not SEBI investment advice</span>
+      {/* Interactive Terminal Status Footer */}
+      <footer className="border-t border-[#1b2336] bg-[#0b0f19] mt-2 py-3 px-4 sm:px-6 text-[11px] text-gray-500 font-mono">
+        <div className="max-w-[1850px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Market Session Countdown + Active Demat Mode */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 text-gray-400">
+              <span className={`w-1.5 h-1.5 rounded-full ${market?.is_market_open ? 'bg-emerald-400 animate-pulse' : 'bg-gray-400'}`} />
+              <span>
+                {market?.is_market_open ? 'NSE Live · 09:15–15:30 IST' : `NSE Closed · ${nextOpenLabel}`}
+              </span>
+            </span>
+            {demat && (
+              <>
+                <span className="text-gray-600">·</span>
+                <button
+                  type="button"
+                  onClick={() => setIsDematModalOpen(true)}
+                  className="text-gray-400 hover:text-white transition-colors cursor-pointer"
+                  title="Open Demat Portfolio"
+                >
+                  {demat.mode === 'SANDBOX'
+                    ? `Sandbox (₹${Math.round(demat.account_net_worth || demat.net_worth || 0).toLocaleString('en-IN')})`
+                    : `Live (${demat.broker || 'Broker'})`}
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Center: Interactive Command & Theme Shortcuts */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141a29] hover:bg-[#1e273d] border border-[#222b40] text-gray-300 hover:text-white transition-colors cursor-pointer text-[10px]"
+              title="Open Command Palette (⌘K)"
+            >
+              <CommandIcon className="w-2.5 h-2.5 text-blue-400" />
+              <span>K Command</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141a29] hover:bg-[#1e273d] border border-[#222b40] text-gray-300 hover:text-white transition-colors cursor-pointer text-[10px]"
+              title={theme === 'light' ? 'Switch to Dark Terminal' : 'Switch to Navy + Mist Light'}
+            >
+              {theme === 'light' ? <Moon className="w-2.5 h-2.5 text-blue-400" /> : <Sun className="w-2.5 h-2.5 text-amber-400" />}
+              <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+            </button>
+          </div>
+
+          {/* Right: Concise Analytical Disclaimer */}
+          <span className="text-gray-500">
+            5-Pillar Quant Engine · Analytical tool, not SEBI investment advice
+          </span>
         </div>
       </footer>
     </div>

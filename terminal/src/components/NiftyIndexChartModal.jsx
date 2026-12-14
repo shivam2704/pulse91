@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { X, TrendingUp, BarChart2, ShieldCheck } from 'lucide-react';
 import StockCandleChart from './StockCandleChart';
 import { formatHorizon } from '../utils/formatters';
+import InfoTooltip from './InfoTooltip';
 
 export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
   useEffect(() => {
@@ -90,11 +91,12 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
                 ₹{Number(market?.nifty_50_ema || (ltp * 0.965)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
-            <div className="border-l border-[#1e2638] pl-3">
-              <span className="text-gray-500 text-[11px] mr-1.5">ADX (14):</span>
+            <div className="border-l border-[#1e2638] pl-3 inline-flex items-center gap-1">
+              <span className="text-gray-500 text-[11px]">ADX (14):</span>
               <span className="font-mono font-medium text-emerald-400">
                 {market?.adx_14 ?? 24.8}
               </span>
+              <InfoTooltip side="bottom" text="Average Directional Index (14): above 25 signals a strong directional trend; below 20 signals sideways range." />
             </div>
             <div className="border-l border-[#1e2638] pl-3">
               <span className="text-gray-500 text-[11px] mr-1.5">Regime:</span>

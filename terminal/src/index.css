@@ -43,6 +43,33 @@ body {
   padding: 0;
   max-width: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: none;
+}
+
+/* Global Interactive Cursor Consistency */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+select:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+}
+
+/* High-Contrast Portal Tooltips */
+.p91-tooltip {
+  background-color: #0d1322;
+  border: 1px solid #2a3652;
+  color: #e2e8f0;
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="light"] .p91-tooltip {
+  background-color: #0F1B2D;
+  border: 1px solid #1E2E48;
+  color: #F8FAFC;
+  box-shadow: 0 12px 28px -6px rgba(15, 27, 45, 0.28);
 }
 
 body {

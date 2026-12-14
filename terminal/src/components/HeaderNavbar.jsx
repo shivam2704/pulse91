@@ -22,7 +22,8 @@ export default function HeaderNavbar({
   const isSandbox = demat?.mode === 'SANDBOX';
 
   return (
-    <header className="bg-[#0b0f19] border-b border-[#1b2336] sticky top-0 z-40 px-2.5 sm:px-4 py-2 select-none w-full max-w-full overflow-x-clip">
+    <>
+    <header className="bg-[#0b0f19] border-b border-[#1b2336] fixed top-0 left-0 right-0 z-40 h-[50px] px-2.5 sm:px-4 flex items-center select-none w-full max-w-full overflow-x-clip">
       <div className="w-full min-w-0 flex items-center justify-between gap-2">
         {/* Brand & Market Session Status */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -239,5 +240,7 @@ export default function HeaderNavbar({
         </div>
       </div>
     </header>
+    <div className="h-[50px] shrink-0" aria-hidden="true" />
+    </>
   );
 }
