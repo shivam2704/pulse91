@@ -533,17 +533,19 @@ export default function ScannerTable({
               </button>
             </div>
 
-            <ArrowUpDown className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-            <select
-              value={sortSelectValue}
-              onChange={(e) => handleSortSelect(e.target.value)}
-              className="bg-[#131a29] border border-[#20293d] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-gray-300 focus:outline-none focus:border-slate-400 cursor-pointer"
-            >
-              <option value="SCORE_DESC">Sort: Confluence Score ↓</option>
-              <option value="TARGET_PCT_DESC">Sort: Target 1 Upside % ↓</option>
-              <option value="LTP_ASC">Sort: Price (Low → High)</option>
-              <option value="LTP_DESC">Sort: Price (High → Low)</option>
-            </select>
+            <div className={`items-center gap-1.5 ${viewMode === 'CARDS' ? 'flex' : 'flex md:hidden'}`}>
+              <ArrowUpDown className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <select
+                value={sortSelectValue}
+                onChange={(e) => handleSortSelect(e.target.value)}
+                className="bg-[#131a29] border border-[#20293d] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-gray-300 focus:outline-none focus:border-slate-400 cursor-pointer"
+              >
+                <option value="SCORE_DESC">Sort: Confluence Score ↓</option>
+                <option value="TARGET_PCT_DESC">Sort: Target 1 Upside % ↓</option>
+                <option value="LTP_ASC">Sort: Price (Low → High)</option>
+                <option value="LTP_DESC">Sort: Price (High → Low)</option>
+              </select>
+            </div>
           </div>
         </div>
       )}
@@ -763,7 +765,7 @@ export default function ScannerTable({
 
                   <div className="flex items-center justify-between gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
                     <span className="text-[10px] text-gray-400 font-mono truncate">
-                      {stock.conviction_rate || '84.5% Win-Rate'}
+                      {stock.conviction_rate || stock.holding_horizon || ''}
                     </span>
                     <button
                       type="button"

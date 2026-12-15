@@ -67,17 +67,30 @@ class IndexScannerEngine:
     def run_monday_8am_scan(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
         Executes the Monday 08:00 AM Master Weekly Scan across Nifty 50,
-        Nifty Next 50, and Nifty Midcap leaders. Filters for the Top 15
-        highest-confluence setups for the trading week.
+        Nifty Next 50, and Nifty Midcap leaders. Cached weekly (ISO Week Monday)
+        with Supabase DB backup; re-runs on-demand when force_refresh=True.
         """
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d")
-        if not force_refresh and self._cached_monday_picks.get("scan_date") == now_str:
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        today = datetime.datetime.now(ist_tz).date()
+        week_monday = (today - datetime.timedelta(days=today.weekday())).isoformat()
+
+        if not force_refresh and self._cached_monday_picks.get("week_monday") == week_monday:
             return self._cached_monday_picks
 
+        if not force_refresh:
+            try:
+                from ..services.supabase_service import supabase_service
+                db_cached = supabase_service.get_setting("monday_weekly_cache")
+                if isinstance(db_cached, dict) and db_cached.get("week_monday") == week_monday and db_cached.get("picks"):
+                    self._cached_monday_picks = db_cached
+                    return db_cached
+            except Exception:
+                pass
+
         universe_symbols = list(set(
-            NSE_INDICES["NIFTY_50"]["symbols"] +
-            NSE_INDICES["NIFTY_NEXT_50"]["symbols"][:20] +
-            NSE_INDICES["NIFTY_MIDCAP_100"]["symbols"][:15]
+            market_data_engine.get_index_constituents("NIFTY_50") +
+            market_data_engine.get_index_constituents("NIFTY_NEXT_50")[:20] +
+            market_data_engine.get_index_constituents("NIFTY_MIDCAP_100")[:15]
         ))
 
         with ThreadPoolExecutor(max_workers=12) as executor:
@@ -105,8 +118,9 @@ class IndexScannerEngine:
         response = {
             "title": "Pulse91 Monday 08:00 AM Master Weekly Watchlist",
             "scan_timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
-            "scan_date": now_str,
-            "target_trading_week": f"Week of {datetime.datetime.now().strftime('%d %b %Y')}",
+            "scan_date": today.isoformat(),
+            "week_monday": week_monday,
+            "target_trading_week": f"Week of {today.strftime('%d %b %Y')}",
             "universe_size": len(universe_symbols),
             "picks_count": len(top_15),
             "top_outperforming_sectors": [f"{s[0]} ({s[1]} picks)" for s in top_sectors[:3]],
@@ -114,6 +128,12 @@ class IndexScannerEngine:
         }
 
         self._cached_monday_picks = response
+        try:
+            from ..services.supabase_service import supabase_service
+            if supabase_service.is_active:
+                supabase_service.set_setting("monday_weekly_cache", response)
+        except Exception:
+            pass
         try:
             from ..services.track_record_service import track_record_service
             track_record_service.record_weekly_snapshot(response)
@@ -124,7 +144,7 @@ class IndexScannerEngine:
     def get_available_indices(self) -> List[Dict[str, Any]]:
         return [
             {"key": k, "name": v["name"], "description": v["description"], "count": len(v["symbols"])}
-            for k, v in NSE_INDICES.items()
+            for k, v in market_data_engine.indices.items()
         ]
 
 # Global singleton

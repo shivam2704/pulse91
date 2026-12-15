@@ -4,7 +4,31 @@ import StockCandleChart from './StockCandleChart';
 import { formatHorizon } from '../utils/formatters';
 import InfoTooltip from './InfoTooltip';
 
-export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
+const INDEX_MODAL_META = {
+  NIFTY_50: {
+    title: 'NIFTY 50',
+    badge: 'Benchmark Index · NSE',
+    subtitle: 'National Stock Exchange · Top 50 Large-Cap Blue Chips',
+    feedLabel: 'Official Exchange Data (^NSEI)',
+    prefix: '₹',
+  },
+  SENSEX: {
+    title: 'BSE SENSEX',
+    badge: 'Benchmark Index · BSE',
+    subtitle: 'Bombay Stock Exchange · Top 30 Blue-Chip Companies',
+    feedLabel: 'Official Exchange Data (^BSESN)',
+    prefix: '₹',
+  },
+  INDIA_VIX: {
+    title: 'INDIA VIX',
+    badge: 'Volatility Index · NSE',
+    subtitle: '30-Day Expected Annualized Market Volatility (< 15 Calm · > 20 Elevated)',
+    feedLabel: 'Official Exchange Data (^INDIAVIX)',
+    prefix: '',
+  },
+};
+
+export default function NiftyIndexChartModal({ isOpen, onClose, market, indexKey = 'NIFTY_50' }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -17,8 +41,20 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
 
   if (!isOpen) return null;
 
-  const isBullish = (market?.nifty_change_pct ?? 0) >= 0;
-  const ltp = market?.nifty_50 || 25884.50;
+  const meta = INDEX_MODAL_META[indexKey] || INDEX_MODAL_META.NIFTY_50;
+  const ltp =
+    indexKey === 'SENSEX'
+      ? market?.sensex_ltp || 0
+      : indexKey === 'INDIA_VIX'
+        ? market?.india_vix || 0
+        : market?.nifty_50 || 0;
+  const changePct =
+    indexKey === 'SENSEX'
+      ? market?.sensex_change_pct ?? 0
+      : indexKey === 'INDIA_VIX'
+        ? market?.india_vix_change_pct ?? 0
+        : market?.nifty_change_pct ?? 0;
+  const isBullish = changePct >= 0;
 
   return (
     <div 
@@ -37,9 +73,9 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-white tracking-tight">NIFTY 50</h2>
+                <h2 className="text-lg font-bold text-white tracking-tight">{meta.title}</h2>
                 <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-[#1e2638] text-gray-400 border border-[#2b354d]">
-                  Benchmark Index · NSE
+                  {meta.badge}
                 </span>
                 <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
                   market?.is_market_open
@@ -50,7 +86,7 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
                 </span>
               </div>
               <p className="text-xs text-gray-400 mt-0.5">
-                National Stock Exchange · Top 50 Large-Cap Blue Chips
+                {meta.subtitle}
               </p>
             </div>
           </div>
@@ -59,10 +95,10 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
             {/* Price & Change Pill */}
             <div className="text-right">
               <div className="font-mono text-xl font-bold text-white">
-                ₹{Number(ltp).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {meta.prefix}{Number(ltp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
               <div className={`font-mono text-xs font-semibold ${isBullish ? 'text-emerald-400' : 'text-red-400'}`}>
-                {isBullish ? '+' : ''}{market?.nifty_change_pct ?? '+0.25'}%
+                {isBullish ? '+' : ''}{changePct}%
               </div>
             </div>
 
@@ -78,42 +114,51 @@ export default function NiftyIndexChartModal({ isOpen, onClose, market }) {
 
         {/* Quant Index Metrics Ribbon */}
         <div className="px-5 py-2.5 bg-[#0b0f19] border-b border-[#1b2336] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4 text-gray-400">
-            <div>
-              <span className="text-gray-500 text-[11px] mr-1.5">20-EMA:</span>
-              <span className="font-mono font-medium text-amber-400">
-                ₹{Number(market?.nifty_20_ema || (ltp * 0.985)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </span>
+          {indexKey === 'NIFTY_50' ? (
+            <div className="flex flex-wrap items-center gap-4 text-gray-400">
+              <div>
+                <span className="text-gray-500 text-[11px] mr-1.5">20-EMA:</span>
+                <span className="font-mono font-medium text-amber-400">
+                  {market?.nifty_20_ema != null ? `₹${Number(market.nifty_20_ema).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—'}
+                </span>
+              </div>
+              <div className="border-l border-[#1e2638] pl-3">
+                <span className="text-gray-500 text-[11px] mr-1.5">50-EMA:</span>
+                <span className="font-mono font-medium text-sky-400">
+                  {market?.nifty_50_ema != null ? `₹${Number(market.nifty_50_ema).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—'}
+                </span>
+              </div>
+              <div className="border-l border-[#1e2638] pl-3 inline-flex items-center gap-1">
+                <span className="text-gray-500 text-[11px]">ADX (14):</span>
+                <span className="font-mono font-medium text-emerald-400">
+                  {market?.adx_14 ?? '—'}
+                </span>
+                <InfoTooltip side="bottom" text="Average Directional Index (14): above 25 signals a strong directional trend; below 20 signals sideways range." />
+              </div>
+              <div className="border-l border-[#1e2638] pl-3">
+                <span className="text-gray-500 text-[11px] mr-1.5">Regime:</span>
+                <span className="font-mono font-semibold text-white">
+                  {formatHorizon(market?.regime_status || market?.regime || 'BULLISH_TRENDING')}
+                </span>
+              </div>
             </div>
-            <div className="border-l border-[#1e2638] pl-3">
-              <span className="text-gray-500 text-[11px] mr-1.5">50-EMA:</span>
-              <span className="font-mono font-medium text-sky-400">
-                ₹{Number(market?.nifty_50_ema || (ltp * 0.965)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </span>
-            </div>
-            <div className="border-l border-[#1e2638] pl-3 inline-flex items-center gap-1">
-              <span className="text-gray-500 text-[11px]">ADX (14):</span>
-              <span className="font-mono font-medium text-emerald-400">
-                {market?.adx_14 ?? 24.8}
-              </span>
-              <InfoTooltip side="bottom" text="Average Directional Index (14): above 25 signals a strong directional trend; below 20 signals sideways range." />
-            </div>
-            <div className="border-l border-[#1e2638] pl-3">
-              <span className="text-gray-500 text-[11px] mr-1.5">Regime:</span>
+          ) : (
+            <div className="text-gray-400">
+              <span>Market Regime: </span>
               <span className="font-mono font-semibold text-white">
                 {formatHorizon(market?.regime_status || market?.regime || 'BULLISH_TRENDING')}
               </span>
             </div>
-          </div>
+          )}
           <div className="text-[11px] text-gray-500 font-mono hidden md:block">
-            Official Exchange Data (^NSEI)
+            {meta.feedLabel}
           </div>
         </div>
 
         {/* Candlestick & Volume Chart Body */}
         <div className="p-4 sm:p-5 bg-[#090d16]">
           <StockCandleChart
-            symbol="NIFTY_50"
+            symbol={indexKey}
             ltp={ltp}
           />
         </div>

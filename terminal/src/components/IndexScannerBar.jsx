@@ -63,26 +63,38 @@ export default function IndexScannerBar({
       return;
     }
 
+    const controller = new AbortController();
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`);
-        if (res.ok) {
+        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!cancelled && res.ok) {
           const data = await res.json();
-          setSuggestions({
-            indices: data.indices || [],
-            stocks: data.stocks || []
-          });
-          setIsOpen(true);
+          if (!cancelled) {
+            setSuggestions({
+              indices: data.indices || [],
+              stocks: data.stocks || []
+            });
+            setIsOpen(true);
+          }
         }
       } catch (e) {
-        console.warn('Search suggestions error:', e);
+        if (e?.name !== 'AbortError') {
+          console.warn('Search suggestions error:', e);
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     }, 180);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   // Click outside to dismiss dropdown

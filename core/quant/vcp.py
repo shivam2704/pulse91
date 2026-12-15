@@ -156,9 +156,13 @@ class MinerviniVCPEngine:
         I - Institutional Sponsorship (Up/Down Volume Ratio)
         M - Market Direction (Nifty Trend)
         """
-        pat_growth = profile.get("pat_growth_yoy", 15.0)
-        c_score = 15 if pat_growth >= 20.0 else (10 if pat_growth >= 10.0 else 5)
-        a_score = 15 if pat_growth >= 18.0 else 10
+        pat_growth = profile.get("pat_growth_yoy")
+        if pat_growth is None:
+            c_score = 5
+            a_score = 8
+        else:
+            c_score = 15 if pat_growth >= 20.0 else (10 if pat_growth >= 10.0 else 5)
+            a_score = 15 if pat_growth >= 18.0 else 10
 
         # N: Price within 15% of 52-week high
         pct_from_high = indicators.get("pct_from_52w_high", 20.0)

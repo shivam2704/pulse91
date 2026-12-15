@@ -157,12 +157,22 @@ class WatchlistService:
             return 0
 
         rows: List[Dict[str, Any]] = []
+        using_settings_fallback = False
         if supabase_service.is_active:
             try:
                 res = supabase_service.client.table("watchlist").select("*").execute()
                 rows = res.data or []
             except Exception as e:
                 logger.warning(f"Watchlist alert scan fetch error: {e}")
+                using_settings_fallback = True
+                try:
+                    s_res = supabase_service.client.table("settings").select("key,value").like("key", "watchlist:%").execute()
+                    for s_row in (s_res.data or []):
+                        val = s_row.get("value")
+                        if isinstance(val, list):
+                            rows.extend(val)
+                except Exception:
+                    pass
 
         if not rows:
             for user_map in self._memory_store.values():
@@ -229,6 +239,16 @@ class WatchlistService:
                     sent_count += 1
                     if supabase_service.is_active and row.get("id"):
                         supabase_service.client.table("watchlist").update(updates).eq("id", row["id"]).execute()
+                    elif supabase_service.is_active and using_settings_fallback:
+                        try:
+                            acc_items = supabase_service.get_setting(f"watchlist:{acc_id}")
+                            if isinstance(acc_items, list):
+                                for item in acc_items:
+                                    if str(item.get("symbol") or "").upper() == sym:
+                                        item.update(updates)
+                                supabase_service.set_setting(f"watchlist:{acc_id}", acc_items)
+                        except Exception:
+                            pass
             except Exception as e:
                 logger.warning(f"Watchlist Telegram dispatch error for {acc_id}/{sym}: {e}")
 

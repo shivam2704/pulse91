@@ -130,12 +130,28 @@ async def autotrader_background_worker():
 
 async def watchlist_alert_worker():
     """
-    Independent 5-minute worker checking starred watchlist triggers (Pivot Breakout & Confluence >= 80)
-    during NSE market hours, regardless of Auto-Trader active state.
+    Independent 5-minute worker:
+    1. Performs once-daily pre-market (08:15-09:10 IST) refresh of NSE index constituents & equity master.
+    2. Checks starred watchlist triggers (Pivot Breakout & Confluence >= 80) during NSE market hours.
     """
     from .services.watchlist_service import watchlist_service
+    from .services.ipo_service import ipo_tracker_service
+    last_premarket_date = None
+    ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
     while True:
         try:
+            now_ist = datetime.datetime.now(ist_tz)
+            today_str = now_ist.date().isoformat()
+            if (
+                now_ist.weekday() < 5
+                and datetime.time(8, 15) <= now_ist.time() <= datetime.time(9, 10)
+                and last_premarket_date != today_str
+            ):
+                last_premarket_date = today_str
+                await asyncio.to_thread(market_data_engine.sync_live_indices, True)
+                await asyncio.to_thread(ipo_tracker_service.fetch_recent_listings, 36500, True)
+
             await asyncio.to_thread(watchlist_service.evaluate_watchlist_alerts)
         except Exception as e:
             print("Watchlist alert worker note:", e)
@@ -147,6 +163,7 @@ async def startup_event():
     from .services.migrations import run_migrations
     from .services.ipo_service import ipo_tracker_service
     await asyncio.to_thread(run_migrations)
+    asyncio.create_task(asyncio.to_thread(market_data_engine.sync_live_indices))
     asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache))
     asyncio.create_task(autotrader_background_worker())
     asyncio.create_task(watchlist_alert_worker())
@@ -156,27 +173,35 @@ async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     connected_clients.add(websocket)
     try:
+        last_market_json = None
         while True:
-            # Broadcast live market regime state every 2 seconds without blocking event loop
+            # Broadcast live market regime state (15s when open, 60s when closed; skip identical payloads)
             regime = await asyncio.to_thread(market_data_engine.get_market_regime)
-            
-            payload = {
-                "type": "TICK_UPDATE",
-                "timestamp": datetime.datetime.now().strftime("%H:%M:%S IST"),
-                "market": {
-                    "nifty_50": regime["nifty_ltp"],
-                    "nifty_change_pct": regime["nifty_change_pct"],
-                    "regime": regime["regime_status"],
-                    "fii_dii_cr": regime["fii_dii_net_flow_cr"],
-                    "fii_cr": regime.get("fii_cr"),
-                    "dii_cr": regime.get("dii_cr"),
-                    "fii_dii_date": regime.get("fii_dii_date"),
-                    "is_market_open": regime.get("is_market_open", False),
-                    "session_status": regime.get("session_status", "MARKET CLOSED")
-                }
+            market_payload = {
+                "nifty_50": regime["nifty_ltp"],
+                "nifty_change_pct": regime["nifty_change_pct"],
+                "sensex_ltp": regime.get("sensex_ltp"),
+                "sensex_change_pct": regime.get("sensex_change_pct"),
+                "india_vix": regime.get("india_vix"),
+                "india_vix_change_pct": regime.get("india_vix_change_pct"),
+                "regime": regime["regime_status"],
+                "fii_dii_cr": regime["fii_dii_net_flow_cr"],
+                "fii_cr": regime.get("fii_cr"),
+                "dii_cr": regime.get("dii_cr"),
+                "fii_dii_date": regime.get("fii_dii_date"),
+                "is_market_open": regime.get("is_market_open", False),
+                "session_status": regime.get("session_status", "MARKET CLOSED")
             }
-            await websocket.send_text(json.dumps(payload))
-            await asyncio.sleep(2.0)
+            market_json = json.dumps(market_payload, sort_keys=True)
+            if market_json != last_market_json:
+                last_market_json = market_json
+                payload = {
+                    "type": "TICK_UPDATE",
+                    "timestamp": datetime.datetime.now().strftime("%H:%M:%S IST"),
+                    "market": market_payload
+                }
+                await websocket.send_text(json.dumps(payload))
+            await asyncio.sleep(15.0 if regime.get("is_market_open") else 60.0)
     except WebSocketDisconnect:
         connected_clients.discard(websocket)
     except Exception:

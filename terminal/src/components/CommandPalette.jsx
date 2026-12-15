@@ -69,26 +69,39 @@ export default function CommandPalette({
     const q = query.trim();
     if (!isOpen || !q) {
       setRemoteResults({ indices: [], stocks: [] });
+      setIsSearching(false);
       return;
     }
+    const controller = new AbortController();
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`);
-        if (res.ok) {
+        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!cancelled && res.ok) {
           const data = await res.json();
-          setRemoteResults({
-            indices: data.indices || [],
-            stocks: data.stocks || [],
-          });
+          if (!cancelled) {
+            setRemoteResults({
+              indices: data.indices || [],
+              stocks: data.stocks || [],
+            });
+          }
         }
-      } catch {
-        // Non-fatal
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          // Non-fatal
+        }
       } finally {
-        setIsSearching(false);
+        if (!cancelled) setIsSearching(false);
       }
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [query, isOpen]);
 
   if (!isOpen) return null;

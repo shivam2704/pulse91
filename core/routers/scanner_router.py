@@ -94,7 +94,7 @@ def search_indices_and_stocks(q: str = Query(..., min_length=1, description="Sea
                 "symbol": sym,
                 "name": meta["name"],
                 "sector": meta["sector"],
-                "ltp": market_data_engine.get_live_price(sym)
+                "ltp": market_data_engine._price_cache.get(sym)
             })
 
     for idx_data in market_data_engine.indices.values():
@@ -106,16 +106,43 @@ def search_indices_and_stocks(q: str = Query(..., min_length=1, description="Sea
                     "symbol": sym,
                     "name": f"{sym} Ltd",
                     "sector": "Diversified",
-                    "ltp": market_data_engine.get_live_price(sym)
+                    "ltp": None
                 })
 
+    # 3. Search full NSE EQUITY_L.csv master (2,000+ Mainboard stocks by Symbol OR Company Name, e.g. "Ather Energy")
+    try:
+        from ..services.ipo_service import ipo_tracker_service
+        all_nse = ipo_tracker_service.fetch_recent_listings(days=36500)
+        for item in all_nse:
+            sym = item.get("symbol") or ""
+            cname = item.get("company_name") or ""
+            if not sym or sym in seen_syms:
+                continue
+            if clean_q in sym or clean_q_lower in cname.lower():
+                seen_syms.add(sym)
+                matching_stocks.append({
+                    "type": "STOCK",
+                    "symbol": sym,
+                    "name": cname or f"{sym} Ltd",
+                    "sector": "NSE Equity",
+                    "ltp": None
+                })
+                if len(matching_stocks) >= 24:
+                    break
+    except Exception:
+        pass
+
     matching_stocks.sort(key=lambda s: (0 if s["symbol"] == clean_q else (1 if s["symbol"].startswith(clean_q) else 2)))
+    top_stocks = matching_stocks[:8]
+    for st in top_stocks:
+        if st.get("ltp") is None:
+            st["ltp"] = market_data_engine._price_cache.get(st["symbol"])
 
     return {
         "success": True,
         "query": q,
         "indices": matching_indices[:4],
-        "stocks": matching_stocks[:8]
+        "stocks": top_stocks
     }
 
 @router.get("/index")

@@ -10,6 +10,7 @@ export default function HeaderNavbar({
   onOpenDemat,
   onOpenConnectBroker,
   onOpenNiftyChart,
+  onOpenIndexChart,
   currentUser,
   onOpenAuthModal,
   theme = 'dark',
@@ -19,6 +20,8 @@ export default function HeaderNavbar({
   onToggleBrief
 }) {
   const isMarketBullish = (market?.nifty_change_pct ?? 0) >= 0;
+  const isSensexBullish = (market?.sensex_change_pct ?? 0) >= 0;
+  const isVixUp = (market?.india_vix_change_pct ?? 0) >= 0;
   const isSandbox = demat?.mode === 'SANDBOX';
 
   return (
@@ -88,6 +91,60 @@ export default function HeaderNavbar({
               </>
             ) : (
               <div className="w-20 h-4 bg-[#1b2336] rounded animate-pulse"></div>
+            )}
+          </button>
+
+          {/* SENSEX Ticker Pill */}
+          <button
+            type="button"
+            onClick={() => (onOpenIndexChart ? onOpenIndexChart('SENSEX') : onOpenNiftyChart?.('SENSEX'))}
+            title="Click to view BSE SENSEX Interactive Candlestick Chart"
+            className="flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm"
+          >
+            <div className="flex items-center gap-1.5">
+              <BarChart2 className="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
+              <span className="text-gray-400 group-hover:text-gray-200 font-semibold text-[11px] transition-colors">SENSEX</span>
+            </div>
+            {market?.sensex_ltp != null ? (
+              <>
+                <span className="font-mono font-bold text-white group-hover:text-emerald-300 transition-colors">
+                  {Number(market.sensex_ltp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+                {market.sensex_change_pct != null && (
+                  <span className={`font-mono font-medium ${isSensexBullish ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {isSensexBullish ? '+' : ''}{market.sensex_change_pct}%
+                  </span>
+                )}
+              </>
+            ) : (
+              <div className="w-16 h-4 bg-[#1b2336] rounded animate-pulse"></div>
+            )}
+          </button>
+
+          {/* INDIA VIX Pill */}
+          <button
+            type="button"
+            onClick={() => (onOpenIndexChart ? onOpenIndexChart('INDIA_VIX') : onOpenNiftyChart?.('INDIA_VIX'))}
+            title="Click to view India VIX Chart (< 15: Calm, 15–20: Moderate, > 20: Elevated)"
+            className="flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm"
+          >
+            <div className="flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
+              <span className="text-gray-400 group-hover:text-gray-200 font-semibold text-[11px] transition-colors">VIX</span>
+            </div>
+            {market?.india_vix != null ? (
+              <>
+                <span className="font-mono font-bold text-white group-hover:text-emerald-300 transition-colors">
+                  {Number(market.india_vix).toFixed(2)}
+                </span>
+                {market.india_vix_change_pct != null && (
+                  <span className={`font-mono font-medium ${isVixUp ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {isVixUp ? '+' : ''}{market.india_vix_change_pct}%
+                  </span>
+                )}
+              </>
+            ) : (
+              <div className="w-12 h-4 bg-[#1b2336] rounded animate-pulse"></div>
             )}
           </button>
 

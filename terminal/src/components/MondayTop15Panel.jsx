@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Calendar, RefreshCw, PieChart as PieChartIcon, Trophy } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, LabelList } from 'recharts';
 import ScannerTable from './ScannerTable';
+import InfoTooltip from './InfoTooltip';
 import { api } from '../services/api';
 
 export default function MondayTop15Panel({
@@ -155,6 +156,10 @@ export default function MondayTop15Panel({
         </div>
       </div>
 
+      <p className="mt-2 text-[11px] text-gray-400">
+        Note: Weekly cached snapshot — table LTP may differ slightly from live price. Click any stock row for live price &amp; chart.
+      </p>
+
       {/* Collapsible Monday Top 15 Track Record vs NIFTY 50 */}
       {showTrackRecord && (
         <div className="mt-3 bg-[#0f1422] border border-[#1b2336] rounded-lg p-3.5 text-xs space-y-3">
@@ -162,6 +167,10 @@ export default function MondayTop15Panel({
             <div className="flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
               <span className="font-bold text-white">Monday Top 15 Benchmark Track Record (vs NIFTY 50)</span>
+              <InfoTooltip
+                side="bottom"
+                text="Measures equal-weighted return of the 15 picks from Monday snapshot entry vs NIFTY 50 over the same period. Alpha = Top 15 % − NIFTY % (positive = beating the market). Winners = stocks currently in profit."
+              />
             </div>
             {trackRecord?.avg_weekly_alpha_pct != null && (
               <span className={`px-2.5 py-0.5 rounded font-mono text-[11px] font-bold ${
@@ -173,6 +182,10 @@ export default function MondayTop15Panel({
               </span>
             )}
           </div>
+
+          <p className="text-[11px] text-gray-400">
+            Equal-weighted return from Monday snapshot entry vs NIFTY 50 · <span className="text-gray-300 font-medium">Alpha</span> = Top 15 % − NIFTY % · <span className="text-gray-300 font-medium">Winners</span> = picks in profit
+          </p>
 
           {isLoadingTrack ? (
             <div className="py-4 flex items-center gap-2 text-gray-400 font-mono">

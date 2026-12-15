@@ -107,6 +107,7 @@ export default function App() {
   const [isDematModalOpen, setIsDematModalOpen] = useState(false);
   const [isConnectBrokerOpen, setIsConnectBrokerOpen] = useState(false);
   const [isNiftyChartOpen, setIsNiftyChartOpen] = useState(false);
+  const [chartIndexKey, setChartIndexKey] = useState('NIFTY_50');
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [orderModalStock, setOrderModalStock] = useState(null);
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
@@ -301,7 +302,6 @@ export default function App() {
     fetchDemat();
     fetchMondayScan();
     fetchAutotraderStatus();
-    handleScanIndex('NIFTY_AUTO');
 
     // Connect WebSocket (Pure Market Ticker & Regime Broadcast)
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -333,6 +333,10 @@ export default function App() {
           setMarket({
             nifty_50: json.market.nifty_ltp,
             nifty_change_pct: json.market.nifty_change_pct,
+            sensex_ltp: json.market.sensex_ltp,
+            sensex_change_pct: json.market.sensex_change_pct,
+            india_vix: json.market.india_vix,
+            india_vix_change_pct: json.market.india_vix_change_pct,
             regime: json.market.regime_status,
             fii_dii_cr: json.market.fii_dii_net_flow_cr,
             fii_cr: json.market.fii_cr,
@@ -571,6 +575,22 @@ export default function App() {
       return;
     }
 
+    // Resolve company names (e.g. "Ather Energy" -> "ATHERENERG") or direct tickers
+    if (query.includes(' ')) {
+      fetch(`/api/v1/scan/search?q=${encodeURIComponent(query)}`)
+        .then((r) => r.json())
+        .then((data) => {
+          const topSym = data?.stocks?.[0]?.symbol;
+          if (topSym) {
+            fetchStockEvaluation(topSym, true);
+          } else {
+            setSearchError(`No NSE stock found matching "${searchQuery.trim()}".`);
+          }
+        })
+        .catch(() => fetchStockEvaluation(query, true));
+      return;
+    }
+
     // Direct Stock Ticker Deep-Dive
     fetchStockEvaluation(query, true);
   };
@@ -727,7 +747,14 @@ export default function App() {
             setIsConnectBrokerOpen(true);
           }
         }}
-        onOpenNiftyChart={() => setIsNiftyChartOpen(true)}
+        onOpenNiftyChart={() => {
+          setChartIndexKey('NIFTY_50');
+          setIsNiftyChartOpen(true);
+        }}
+        onOpenIndexChart={(key) => {
+          setChartIndexKey(key || 'NIFTY_50');
+          setIsNiftyChartOpen(true);
+        }}
         currentUser={currentUser}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         theme={theme}
@@ -1004,6 +1031,10 @@ export default function App() {
               </button>
             </div>
 
+            <p className="mt-2 text-[11px] text-gray-400">
+              Note: Table LTP may differ slightly from live price — click Re-run Scan or any stock for live data.
+            </p>
+
             {isScanningIndex ? (
               <div className="py-12 flex flex-col items-center justify-center gap-3 text-emerald-400">
                 <RefreshCw className="w-6 h-6 animate-spin" />
@@ -1262,6 +1293,7 @@ export default function App() {
         isOpen={isNiftyChartOpen}
         onClose={() => setIsNiftyChartOpen(false)}
         market={market}
+        indexKey={chartIndexKey}
       />
 
       <AuthModal
@@ -1291,7 +1323,14 @@ export default function App() {
             if (!liveIpos) fetchLiveIpos(false);
           }
         }}
-        onOpenNiftyChart={() => setIsNiftyChartOpen(true)}
+        onOpenNiftyChart={() => {
+          setChartIndexKey('NIFTY_50');
+          setIsNiftyChartOpen(true);
+        }}
+        onOpenIndexChart={(key) => {
+          setChartIndexKey(key || 'NIFTY_50');
+          setIsNiftyChartOpen(true);
+        }}
         onOpenDemat={() => setIsDematModalOpen(true)}
         onToggleBrief={() => {
           const next = !isBriefOpen;

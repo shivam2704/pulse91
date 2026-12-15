@@ -492,8 +492,10 @@ class ConfluenceEngine:
         details = {}
 
         # 1. Profit After Tax Growth (6 pts)
-        pat = profile.get("pat_growth_yoy", 12.0)
-        if pat >= 20.0:
+        pat = profile.get("pat_growth_yoy")
+        if pat is None:
+            details["pat_growth_yoy"] = "N/A (Live PAT unavailable)"
+        elif pat >= 20.0:
             score += 6.0
             details["pat_growth_yoy"] = f"+{pat:.1f}% (SUPERIOR PROFIT EXPANSION)"
         elif pat >= 10.0:
@@ -507,25 +509,33 @@ class ConfluenceEngine:
             details["pat_growth_yoy"] = f"{pat:.1f}% (Negative PAT Growth)"
 
         # 2. ROCE / ROE > 15% & Debt/Equity < 1.0 (5 pts)
-        roce = profile.get("roce_pct", 16.0)
-        debt_eq = profile.get("debt_to_equity", 0.5)
-        if roce >= 20.0 and debt_eq < 0.6:
+        roce = profile.get("roce_pct")
+        debt_eq = profile.get("debt_to_equity")
+        if roce is None:
+            details["roce_buffer"] = "N/A (Live ROCE unavailable)"
+        elif roce >= 20.0 and (debt_eq is None or debt_eq < 0.6):
             score += 5.0
-            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {debt_eq:.2f} (PRISTINE BALANCE SHEET)"
-        elif roce >= 15.0 and debt_eq < 1.2:
+            d_txt = f"{debt_eq:.2f}" if debt_eq is not None else "N/A"
+            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {d_txt} (PRISTINE BALANCE SHEET)"
+        elif roce >= 15.0 and (debt_eq is None or debt_eq < 1.2):
             score += 3.5
-            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {debt_eq:.2f} (Sound Solvency)"
+            d_txt = f"{debt_eq:.2f}" if debt_eq is not None else "N/A"
+            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {d_txt} (Sound Solvency)"
         else:
             score += 1.5
-            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {debt_eq:.2f} (High Leverage or Low Return)"
+            d_txt = f"{debt_eq:.2f}" if debt_eq is not None else "N/A"
+            details["roce_buffer"] = f"ROCE {roce:.1f}% | Debt/Eq {d_txt} (High Leverage or Low Return)"
 
         # 3. Clean Earnings Cushion (4 pts)
-        if debt_eq < 0.8 and pat > 0:
+        if pat is not None and pat > 0 and (debt_eq is None or debt_eq < 0.8):
             score += 4.0
             details["earnings_cushion"] = "CLEAN (Low Solvency Risk & Positive Operating Cashflow)"
+        elif pat is None and roce is not None and roce >= 15.0:
+            score += 2.5
+            details["earnings_cushion"] = f"ROCE {roce:.1f}% Verified"
         else:
-            score += 2.0
-            details["earnings_cushion"] = "WATCHLIST (Monitor Debt Serviceability)"
+            score += 1.5
+            details["earnings_cushion"] = "WATCHLIST (Monitor Earnings / Leverage)"
 
         return round(min(15.0, score), 1), details
 
