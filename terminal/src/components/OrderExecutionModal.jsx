@@ -15,11 +15,15 @@ export default function OrderExecutionModal({
 }) {
   const isLiveMode = dematMode === 'LIVE_DEMAT';
 
-  const ltp = Number(stock?.ltp || 0);
+  const [liveLtp, setLiveLtp] = useState(() => Number(stock?.ltp || 0));
+  const [livePlan, setLivePlan] = useState(() => stock?.trade_plan || null);
+  const [isFetchingLivePrice, setIsFetchingLivePrice] = useState(false);
+
+  const ltp = liveLtp || Number(stock?.ltp || 0);
   
   // Percentages and target levels from trade plan
-  const slDefault = stock?.trade_plan?.stop_loss_price || Number((ltp * 0.9722).toFixed(2));
-  const targetDefault = stock?.trade_plan?.target_1_price || Number((ltp * 1.0555).toFixed(2));
+  const slDefault = livePlan?.stop_loss_price || Number((ltp * 0.9722).toFixed(2));
+  const targetDefault = livePlan?.target_1_price || Number((ltp * 1.0555).toFixed(2));
 
   const [product, setProduct] = useState('CNC'); // 'CNC' (Demat Delivery) or 'MIS' (Intraday)
   const [quantity, setQuantity] = useState(10); // Sensible, clear default quantity (10 shares)
@@ -31,27 +35,53 @@ export default function OrderExecutionModal({
   const [submitError, setSubmitError] = useState(null);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
 
-  // Sync defaults when stock changes
+  // Sync defaults & fetch fresh live LTP when modal opens for a stock
   useEffect(() => {
+    if (!isOpen || !stock) return;
+    const controller = new AbortController();
     let cancelled = false;
-    if (stock) {
-      const defaultQty = ltp > 5000 ? 2 : (ltp > 2000 ? 5 : (ltp > 500 ? 15 : 50));
-      setQuantity(defaultQty);
-      setSlPrice(stock.trade_plan?.stop_loss_price || Number((ltp * 0.9722).toFixed(2)));
-      setTargetPrice(stock.trade_plan?.target_1_price || Number((ltp * 1.0555).toFixed(2)));
-      setReceipt(null);
-      setSubmitError(null);
-      setUpcomingEvents([]);
-      api.scan.getCorporateEvents(stock.symbol)
-        .then((res) => {
-          if (!cancelled && Array.isArray(res?.events)) {
-            setUpcomingEvents(res.events.filter((e) => e.days_away <= 10));
-          }
-        })
-        .catch(() => {});
-    }
-    return () => { cancelled = true; };
-  }, [stock, ltp]);
+    const initialLtp = Number(stock.ltp || 0);
+    setLiveLtp(initialLtp);
+    setLivePlan(stock.trade_plan || null);
+    const defaultQty = initialLtp > 5000 ? 2 : (initialLtp > 2000 ? 5 : (initialLtp > 500 ? 15 : 50));
+    setQuantity(defaultQty);
+    setSlPrice(stock.trade_plan?.stop_loss_price || Number((initialLtp * 0.9722).toFixed(2)));
+    setTargetPrice(stock.trade_plan?.target_1_price || Number((initialLtp * 1.0555).toFixed(2)));
+    setReceipt(null);
+    setSubmitError(null);
+    setUpcomingEvents([]);
+
+    setIsFetchingLivePrice(true);
+    fetch(`/api/v1/scan/stock/${stock.symbol}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.data?.ltp > 0) {
+          const freshLtp = Number(json.data.ltp);
+          const freshPlan = json.data.trade_plan || stock.trade_plan || null;
+          setLiveLtp(freshLtp);
+          setLivePlan(freshPlan);
+          setSlPrice(freshPlan?.stop_loss_price || Number((freshLtp * 0.9722).toFixed(2)));
+          setTargetPrice(freshPlan?.target_1_price || Number((freshLtp * 1.0555).toFixed(2)));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsFetchingLivePrice(false);
+      });
+
+    api.scan.getCorporateEvents(stock.symbol)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.events)) {
+          setUpcomingEvents(res.events.filter((e) => e.days_away <= 10));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isOpen, stock]);
 
   if (!isOpen || !stock) return null;
 
@@ -85,17 +115,18 @@ export default function OrderExecutionModal({
         quantity: finalQty,
         side: 'BUY',
         product,
-        price: ltp,
+        price: null, // Always let backend execute MARKET Paper Buy at live LTP
         sl_price: gttEnabled ? finalSl : null,
         target_price: gttEnabled ? finalTarget : null
       };
       const result = await onConfirmOrder(orderPayload);
       if (result && result.success !== false) {
+        const execPrice = Number(result?.order?.price ?? ltp);
         setReceipt({
           symbol: stock.symbol,
           quantity: finalQty,
-          price: ltp,
-          totalInvestment,
+          price: execPrice,
+          totalInvestment: Math.round(execPrice * finalQty),
           slPrice: gttEnabled ? finalSl : null,
           targetPrice: gttEnabled ? finalTarget : null,
           product,
