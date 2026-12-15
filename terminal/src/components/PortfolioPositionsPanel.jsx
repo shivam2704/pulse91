@@ -1070,7 +1070,9 @@ export default function PortfolioPositionsPanel({
             </span>
           </h3>
           <span className="text-xs text-gray-500 font-mono">
-            Every deal triggers an automated trade alert receipt
+            {autotrader?.last_cycle_at
+              ? `Last cycle: ${autotrader.last_cycle_at} · ${autotrader.last_cycle_mode || 'Auto'}`
+              : 'Every deal triggers an automated trade alert receipt'}
           </span>
         </div>
 
@@ -1122,7 +1124,7 @@ export default function PortfolioPositionsPanel({
 
       {/* 5. Sleek Institutional Exit / Square-Off Confirmation Modal */}
       {exitTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
           <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-md shadow-2xl p-6">
             {/* Header */}
             <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">

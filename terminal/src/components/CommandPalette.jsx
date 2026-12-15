@@ -115,7 +115,7 @@ export default function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start justify-center pt-[10vh] p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start justify-center pt-[10vh] p-3 sm:p-5 overscroll-contain"
       onClick={onClose}
     >
       <div

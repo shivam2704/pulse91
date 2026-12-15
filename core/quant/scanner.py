@@ -4,6 +4,7 @@ On-Demand Index Constituents Scanner & Monday 08:00 AM Top 15 Master Scanner
 """
 
 import datetime
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any
 from ..services.market_data import market_data_engine, NSE_INDICES
@@ -14,16 +15,53 @@ class IndexScannerEngine:
         self.market_data = market_data_engine
         self.confluence = confluence_engine
         self._cached_monday_picks: Dict[str, Any] = {}
+        self._index_scan_cache: Dict[str, Dict[str, Any]] = {}
 
-    def scan_index(self, index_key: str, limit: Any = None) -> Dict[str, Any]:
+    def scan_index(self, index_key: str, limit: Any = None, force_refresh: bool = False) -> Dict[str, Any]:
         """
         On-demand scanner for any selected Indian stock index.
-        Runs full 5-Pillar Confluence assessment on each constituent.
-        Supports optional `limit` parameter (e.g. limit=15) to return Top N ranked setups.
+        Cached per IST date in RAM + Supabase `settings` (`index_scan_cache:{key}`)
+        so server restarts do not trigger full re-scans unless `force_refresh=True`.
         """
         clean_key = index_key.upper().replace(" ", "_")
         if clean_key not in NSE_INDICES:
             clean_key = "NIFTY_50"
+
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        now_ts = time.time()
+        today_iso = datetime.datetime.now(ist_tz).date().isoformat()
+        ttl_secs = 4 * 3600
+
+        def _apply_limit(payload: Dict[str, Any]) -> Dict[str, Any]:
+            if limit is not None and int(limit) > 0:
+                return {
+                    **payload,
+                    "returned_count": min(int(limit), len(payload.get("rankings", []))),
+                    "rankings": payload.get("rankings", [])[:int(limit)],
+                }
+            return payload
+
+        if not force_refresh:
+            ram_hit = self._index_scan_cache.get(clean_key)
+            if (
+                isinstance(ram_hit, dict)
+                and (now_ts - float(ram_hit.get("scanned_ts") or 0)) < ttl_secs
+                and ram_hit.get("rankings")
+            ):
+                return _apply_limit(ram_hit)
+            try:
+                from ..services.supabase_service import supabase_service
+                if supabase_service.is_active:
+                    db_hit = supabase_service.get_setting(f"index_scan_cache:{clean_key}")
+                    if (
+                        isinstance(db_hit, dict)
+                        and (now_ts - float(db_hit.get("scanned_ts") or 0)) < ttl_secs
+                        and db_hit.get("rankings")
+                    ):
+                        self._index_scan_cache[clean_key] = db_hit
+                        return _apply_limit(db_hit)
+            except Exception:
+                pass
 
         index_info = NSE_INDICES[clean_key]
         symbols = market_data_engine.get_index_constituents(clean_key)
@@ -48,18 +86,16 @@ class IndexScannerEngine:
 
         avg_score = round(sum(r["confluence_score"] for r in results) / max(1, len(results)), 1)
 
-        # Apply limit if requested (e.g. Top 15)
-        returned_results = results
-        if limit is not None and int(limit) > 0:
-            returned_results = results[:int(limit)]
-
-        return {
+        full_payload = {
             "index_key": clean_key,
             "index_name": index_info["name"],
             "description": index_info["description"],
-            "scanned_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
+            "scan_date": today_iso,
+            "scanned_ts": now_ts,
+            "scanned_at": datetime.datetime.now(ist_tz).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "run_mode": "Manual" if force_refresh else "Auto",
             "total_constituents": len(symbols),
-            "returned_count": len(returned_results),
+            "returned_count": len(results),
             "summary": {
                 "strong_buy_count": len(strong_buys),
                 "momentum_buy_count": len(momentum_buys),
@@ -67,8 +103,17 @@ class IndexScannerEngine:
                 "avoid_count": len(avoid),
                 "average_confluence_score": avg_score
             },
-            "rankings": returned_results
+            "rankings": results
         }
+        self._index_scan_cache[clean_key] = full_payload
+        try:
+            from ..services.supabase_service import supabase_service
+            if supabase_service.is_active:
+                supabase_service.set_setting(f"index_scan_cache:{clean_key}", full_payload)
+        except Exception:
+            pass
+
+        return _apply_limit(full_payload)
 
     def run_monday_8am_scan(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
@@ -129,7 +174,8 @@ class IndexScannerEngine:
 
         response = {
             "title": "Pulse91 Monday 08:00 AM Master Weekly Watchlist",
-            "scan_timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
+            "scan_timestamp": datetime.datetime.now(ist_tz).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "run_mode": "Manual" if force_refresh else "Auto",
             "scan_date": today.isoformat(),
             "week_monday": week_monday,
             "target_trading_week": f"Week of {today.strftime('%d %b %Y')}",

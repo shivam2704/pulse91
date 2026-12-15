@@ -30,6 +30,7 @@ class AutoTraderEngine:
         self._account_configs: Dict[str, Dict[str, Any]] = {}
         self.managed_positions: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._account_logs: Dict[str, List[Dict[str, Any]]] = {}
+        self._last_cycle_meta: Dict[str, Dict[str, str]] = {}
         self.supabase = supabase_service
 
     @property
@@ -165,7 +166,9 @@ class AutoTraderEngine:
             "active_managed_count": len(user_positions),
             "notification_phone": cfg.get("notification_phone"),
             "managed_positions": detailed_positions,
-            "recent_logs": self._account_logs.get(acc_id, [])[:10]
+            "recent_logs": self._account_logs.get(acc_id, [])[:10],
+            "last_cycle_at": self._last_cycle_meta.get(acc_id, {}).get("at"),
+            "last_cycle_mode": self._last_cycle_meta.get(acc_id, {}).get("mode"),
         }
 
     def toggle(self, active: Optional[bool] = None, account_id: Optional[str] = None) -> bool:
@@ -267,9 +270,12 @@ class AutoTraderEngine:
             return []
 
         events: List[Dict[str, Any]] = []
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        now_str = datetime.datetime.now(ist_tz).strftime("%Y-%m-%d %H:%M:%S IST")
+        cycle_mode = "Manual" if target_account_id else "Auto"
 
         for acc_id in account_ids:
+            self._last_cycle_meta[acc_id] = {"at": now_str, "mode": cycle_mode}
             cfg = self._get_config(acc_id)
             self._sync_with_holdings(acc_id)
             user_positions = self.managed_positions.setdefault(acc_id, {})

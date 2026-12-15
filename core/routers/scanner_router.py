@@ -148,15 +148,16 @@ def search_indices_and_stocks(q: str = Query(..., min_length=1, description="Sea
 @router.get("/index")
 def scan_index_on_demand(
     index_key: str = Query("NIFTY_50", description="Index key, e.g. NIFTY_50, NIFTY_BANK, NIFTY_IT"),
-    limit: Optional[int] = Query(None, description="Optional limit to return only Top N stocks (e.g. limit=15)")
+    limit: Optional[int] = Query(None, description="Optional limit to return only Top N stocks (e.g. limit=15)"),
+    refresh: bool = False,
 ):
     """
     On-Demand Index Scanner: Scans all constituent stocks in the requested index,
     computes 5-Pillar Confluence Scores, and returns ranked opportunities.
-    Pass ?limit=15 to retrieve strictly the Top 15 highest-ranked constituents.
+    Cached per trading day in RAM + Supabase unless refresh=True.
     """
     try:
-        data = index_scanner_engine.scan_index(index_key, limit=limit)
+        data = index_scanner_engine.scan_index(index_key, limit=limit, force_refresh=refresh)
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

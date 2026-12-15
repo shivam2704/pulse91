@@ -191,19 +191,52 @@ class IPOTrackerService:
         momentum_buys = sum(1 for r in rankings if r["verdict"] == "MOMENTUM BUY")
         avg_score = round(sum(r["confluence_score"] for r in rankings) / max(1, len(rankings)), 1)
 
+        # Last 7 days listed IPOs — unfiltered (all newly listed equities, regardless of score)
+        recent_7d_raw = self.fetch_recent_listings(days=7, force_refresh=False)
+        eval_by_sym: Dict[str, Dict[str, Any]] = {}
+        if full_eval:
+            for r in full_eval:
+                if r.get("symbol"):
+                    eval_by_sym[r["symbol"]] = r
+        missing_7d = [x for x in recent_7d_raw if x["symbol"] not in eval_by_sym]
+        if missing_7d:
+            for r in self._evaluate_symbols(missing_7d):
+                if r.get("symbol"):
+                    eval_by_sym[r["symbol"]] = r
+
+        recently_listed_7d: List[Dict[str, Any]] = []
+        for item in recent_7d_raw:
+            sym = item["symbol"]
+            if sym in eval_by_sym:
+                recently_listed_7d.append(eval_by_sym[sym])
+            else:
+                ltp = market_data_engine.get_live_price(sym)
+                recently_listed_7d.append({
+                    "symbol": sym,
+                    "company_name": item.get("company_name") or sym,
+                    "sector": "Recent IPO",
+                    "listing_date": item.get("listing_date"),
+                    "days_since_listing": item.get("days_since_listing"),
+                    "ltp": ltp if ltp and ltp > 0 else None,
+                    "confluence_score": None,
+                    "verdict": "NEWLY LISTED",
+                })
+
         payload = {
             "days_window": days,
             "total_listed_in_window": len(all_recent),
             "evaluated_count": evaluated_total,
             "returned_count": len(rankings),
             "is_exhaustive": is_exhaustive,
-            "scanned_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
+            "scanned_at": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "run_mode": "Manual" if force_refresh else "Auto",
             "summary": {
                 "strong_buy_count": strong_buys,
                 "momentum_buy_count": momentum_buys,
                 "average_confluence_score": avg_score,
             },
             "rankings": rankings,
+            "recently_listed_7d": recently_listed_7d,
         }
         if not is_exhaustive:
             c_key = f"{days}:{limit}"
@@ -426,7 +459,8 @@ class IPOTrackerService:
             "open": open_data,
             "upcoming": upcoming_data,
             "source_available": source_available or bool(open_data or upcoming_data),
-            "fetched_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
+            "fetched_at": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "run_mode": "Manual" if force_refresh else "Auto",
         }
 
 

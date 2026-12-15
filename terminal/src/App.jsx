@@ -227,8 +227,10 @@ export default function App() {
       isAuthModalOpen ||
       isCommandOpen
     );
+    document.documentElement.style.overflow = anyModalOpen ? 'hidden' : '';
     document.body.style.overflow = anyModalOpen ? 'hidden' : '';
     return () => {
+      document.documentElement.style.overflow = '';
       document.body.style.overflow = '';
     };
   }, [
@@ -1069,6 +1071,11 @@ export default function App() {
                     Avg {indexScanResult.summary.average_confluence_score}
                   </span>
                 )}
+                {indexScanResult?.scanned_at && (
+                  <span className="text-[11px] font-mono bg-[#121724] border border-[#1d2638] text-gray-400 px-2 py-0.5 rounded-full">
+                    Last run: {indexScanResult.scanned_at} · {indexScanResult.run_mode || 'Manual'}
+                  </span>
+                )}
               </div>
 
               <button
@@ -1241,7 +1248,7 @@ export default function App() {
       {/* Stock Deep-Dive Modal Drawer (Opens on click, closes on Esc or backdrop click) */}
       {isDeepDiveModalOpen && selectedStock && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto overscroll-contain"
           onClick={() => {
             setIsDeepDiveModalOpen(false);
             setSelectedStock(null);

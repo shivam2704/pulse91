@@ -72,7 +72,7 @@ export default function MondayTop15Panel({
   const rawSectors = mondayData?.top_outperforming_sectors || [];
   const topSectors = rawSectors.filter((s) => !String(s).toLowerCase().startsWith('diversified'));
   const generatedLabel = (() => {
-    const rawTs = mondayData?.generated_at || mondayData?.timestamp || mondayData?.scan_time;
+    const rawTs = mondayData?.scan_timestamp || mondayData?.generated_at || mondayData?.timestamp || mondayData?.scan_time;
     if (rawTs) {
       const d = new Date(rawTs);
       if (!Number.isNaN(d.getTime())) {
@@ -89,6 +89,7 @@ export default function MondayTop15Panel({
     }
     return mondayData?.picks?.length ? 'Mon 08:00 IST' : null;
   })();
+  const runModeLabel = mondayData?.run_mode || 'Auto';
 
   return (
     <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 sm:p-4 mb-4">
@@ -104,7 +105,7 @@ export default function MondayTop15Panel({
           </span>
           {generatedLabel && (
             <span className="text-[11px] font-mono bg-[#121724] border border-[#1d2638] text-gray-400 px-2 py-0.5 rounded-full">
-              Generated {generatedLabel}
+              Last run: {generatedLabel} · {runModeLabel}
             </span>
           )}
           {topSectors.length > 0 && (

@@ -196,9 +196,9 @@ export default function ScannerTable({
       columnHelper.accessor('_origRank', {
         id: 'rank',
         header: '#',
-        meta: { thClass: 'w-[44px]' },
-        cell: ({ getValue }) => {
-          const rank = getValue();
+        meta: { thClass: 'w-[48px] text-center', tdClass: 'text-center' },
+        cell: ({ row, table: tbl, getValue }) => {
+          const rank = useWeeklyRank ? getValue() : (tbl.getSortedRowModel().rows.indexOf(row) + 1);
           return (
             <span
               className={`inline-flex items-center justify-center w-6 h-6 rounded-md font-mono font-bold text-[11px] ${
@@ -266,7 +266,7 @@ export default function ScannerTable({
             <InfoTooltip side="bottom" text="Click any score to inspect all 5 Pillars: Market Regime (20), Sector RS (20), Technicals (25), Delivery/Flow (20), Fundamentals (15)." />
           </span>
         ),
-        meta: { thClass: 'w-[114px] text-right', tdClass: 'text-right' },
+        meta: { thClass: 'w-[122px] text-right', tdClass: 'text-right' },
         cell: ({ row }) => {
           const stock = row.original;
           const score = stock.confluence_score;
@@ -790,7 +790,7 @@ export default function ScannerTable({
 
       {/* Desktop Compact Quant Table (>= md) powered by TanStack Table v9 + shadcn Table */}
       {viewMode === 'TABLE' && (
-        <div className="hidden md:block overflow-x-auto overflow-y-auto max-h-[calc(100vh-235px)] mt-1 rounded-lg">
+        <div className="hidden md:block overflow-x-auto overflow-y-auto [scrollbar-gutter:stable] max-h-[calc(100vh-235px)] mt-1 rounded-lg">
           <Table className="min-w-[1000px] table-fixed">
             <TableHeader>
               {table.getHeaderGroups().map((headerGroup) => (
@@ -808,8 +808,11 @@ export default function ScannerTable({
                         {header.isPlaceholder ? null : (
                           <span className="inline-flex items-center gap-1">
                             <table.FlexRender header={header} />
-                            {sortDir === 'asc' && <span className="text-[9px]">↑</span>}
-                            {sortDir === 'desc' && <span className="text-[9px]">↓</span>}
+                            {canSort && (
+                              <span className="inline-block w-2.5 text-center text-[9px]">
+                                {sortDir === 'asc' ? '↑' : sortDir === 'desc' ? '↓' : ''}
+                              </span>
+                            )}
                           </span>
                         )}
                       </TableHead>
