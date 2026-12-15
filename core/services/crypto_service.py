@@ -7,8 +7,11 @@ import os
 import json
 import base64
 import hashlib
+import logging
 from typing import Any, Dict, Optional
 from cryptography.fernet import Fernet, InvalidToken
+
+logger = logging.getLogger("crypto_service")
 
 
 def _get_fernet() -> Fernet:
@@ -20,9 +23,11 @@ def _get_fernet() -> Fernet:
             derived = base64.urlsafe_b64encode(hashlib.sha256(raw_key.encode()).digest())
             return Fernet(derived)
 
-    # Fallback: derive a deterministic 32-byte key from server secret if BROKER_ENCRYPTION_KEY is unset
-    seed = (os.getenv("SUPABASE_KEY") or "pulse91-local-dev-fernet-seed").strip()
-    derived = base64.urlsafe_b64encode(hashlib.sha256(f"pulse91-broker:{seed}".encode()).digest())
+    if os.getenv("ENV", "").lower() == "production":
+        raise RuntimeError("BROKER_ENCRYPTION_KEY must be set in production.")
+
+    logger.warning("BROKER_ENCRYPTION_KEY not set — using local dev-only Fernet key.")
+    derived = base64.urlsafe_b64encode(hashlib.sha256(b"pulse91-local-dev-fernet-seed").digest())
     return Fernet(derived)
 
 

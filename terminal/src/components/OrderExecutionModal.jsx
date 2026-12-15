@@ -13,14 +13,13 @@ export default function OrderExecutionModal({
   brokerName = 'Broker',
   onViewDemat
 }) {
-  if (!isOpen || !stock) return null;
   const isLiveMode = dematMode === 'LIVE_DEMAT';
 
-  const ltp = Number(stock.ltp || 0);
+  const ltp = Number(stock?.ltp || 0);
   
   // Percentages and target levels from trade plan
-  const slDefault = stock.trade_plan?.stop_loss_price || Number((ltp * 0.9722).toFixed(2));
-  const targetDefault = stock.trade_plan?.target_1_price || Number((ltp * 1.0555).toFixed(2));
+  const slDefault = stock?.trade_plan?.stop_loss_price || Number((ltp * 0.9722).toFixed(2));
+  const targetDefault = stock?.trade_plan?.target_1_price || Number((ltp * 1.0555).toFixed(2));
 
   const [product, setProduct] = useState('CNC'); // 'CNC' (Demat Delivery) or 'MIS' (Intraday)
   const [quantity, setQuantity] = useState(10); // Sensible, clear default quantity (10 shares)
@@ -53,6 +52,8 @@ export default function OrderExecutionModal({
     }
     return () => { cancelled = true; };
   }, [stock, ltp]);
+
+  if (!isOpen || !stock) return null;
 
   // Derived financial calculations with safety for typing / empty inputs
   const effectiveQty = quantity === '' ? 0 : (Number(quantity) || 0);

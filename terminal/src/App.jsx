@@ -1,19 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import HeaderNavbar from './components/HeaderNavbar';
 import IndexScannerBar from './components/IndexScannerBar';
 import MondayTop15Panel from './components/MondayTop15Panel';
 import ScannerTable from './components/ScannerTable';
-import StockConfluenceCard from './components/StockConfluenceCard';
-import DematPortfolioModal from './components/DematPortfolioModal';
-import OrderExecutionModal from './components/OrderExecutionModal';
-import WhatsAppPreviewModal from './components/WhatsAppPreviewModal';
-import AlertConfigModal from './components/AlertConfigModal';
-import ConnectBrokerModal from './components/ConnectBrokerModal';
-import NiftyIndexChartModal from './components/NiftyIndexChartModal';
-import PortfolioPositionsPanel from './components/PortfolioPositionsPanel';
-import RecentIposPanel from './components/RecentIposPanel';
-import AuthModal from './components/AuthModal';
-import CommandPalette from './components/CommandPalette';
+const StockConfluenceCard = lazy(() => import('./components/StockConfluenceCard'));
+const DematPortfolioModal = lazy(() => import('./components/DematPortfolioModal'));
+const OrderExecutionModal = lazy(() => import('./components/OrderExecutionModal'));
+const WhatsAppPreviewModal = lazy(() => import('./components/WhatsAppPreviewModal'));
+const AlertConfigModal = lazy(() => import('./components/AlertConfigModal'));
+const ConnectBrokerModal = lazy(() => import('./components/ConnectBrokerModal'));
+const NiftyIndexChartModal = lazy(() => import('./components/NiftyIndexChartModal'));
+const PortfolioPositionsPanel = lazy(() => import('./components/PortfolioPositionsPanel'));
+const RecentIposPanel = lazy(() => import('./components/RecentIposPanel'));
+const AuthModal = lazy(() => import('./components/AuthModal'));
+const CommandPalette = lazy(() => import('./components/CommandPalette'));
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Badge } from './components/ui/badge';
 import {
@@ -303,23 +303,62 @@ export default function App() {
     fetchMondayScan();
     fetchAutotraderStatus();
 
-    // Connect WebSocket (Pure Market Ticker & Regime Broadcast)
+    // Connect WebSocket (Pure Market Ticker & Regime Broadcast) with exponential backoff reconnect
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.hostname === 'localhost' ? 'localhost:8000' : window.location.host;
     let ws = null;
-    try {
-      ws = new WebSocket(`${protocol}//${host}/ws`);
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'TICK_UPDATE') {
-            if (msg.market) setMarket((prev) => ({ ...prev, ...msg.market }));
-          }
-        } catch (e) {}
-      };
-    } catch (e) {}
+    let reconnectTimer = null;
+    let isUnmounted = false;
+    let retryDelay = 2000;
+
+    const connectWs = () => {
+      if (isUnmounted) return;
+      try {
+        ws = new WebSocket(`${protocol}//${host}/ws`);
+        ws.onopen = () => {
+          retryDelay = 2000;
+        };
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'TICK_UPDATE' && msg.market) {
+              setMarket((prev) => ({ ...prev, ...msg.market }));
+            }
+          } catch (e) {}
+        };
+        ws.onclose = () => {
+          if (isUnmounted) return;
+          reconnectTimer = setTimeout(connectWs, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 60000);
+        };
+        ws.onerror = () => {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+        };
+      } catch (e) {
+        if (!isUnmounted) {
+          reconnectTimer = setTimeout(connectWs, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 60000);
+        }
+      }
+    };
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible' && (!ws || ws.readyState === WebSocket.CLOSED)) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        retryDelay = 2000;
+        connectWs();
+      }
+    };
+
+    connectWs();
+    window.addEventListener('online', handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
 
     return () => {
+      isUnmounted = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      window.removeEventListener('online', handleVisibilityOrOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
       if (ws) ws.close();
     };
   }, []);
@@ -449,10 +488,16 @@ export default function App() {
     }
   };
 
+  const stockAbortRef = useRef(null);
+  const indexAbortRef = useRef(null);
+
   const fetchStockEvaluation = async (symbol, openModal = true) => {
+    if (stockAbortRef.current) stockAbortRef.current.abort();
+    const controller = new AbortController();
+    stockAbortRef.current = controller;
     try {
       setSearchError(null);
-      const res = await fetch(`/api/v1/scan/stock/${symbol}`);
+      const res = await fetch(`/api/v1/scan/stock/${symbol}`, { signal: controller.signal });
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
@@ -465,23 +510,35 @@ export default function App() {
         setTimeout(() => setSearchError(null), 5000);
       }
     } catch (e) {
-      console.warn('Stock eval error:', e.message);
+      if (e.name !== 'AbortError') {
+        console.warn('Stock eval error:', e.message);
+      }
     }
   };
 
-  const handleScanIndex = async (indexKey) => {
+  const handleScanIndex = async (indexKey, refresh = false) => {
+    if (indexAbortRef.current) indexAbortRef.current.abort();
+    const controller = new AbortController();
+    indexAbortRef.current = controller;
     setIsScanningIndex(true);
     setActiveMainTab('INDEX_SCAN');
     try {
-      const res = await fetch(`/api/v1/scan/index?index_key=${indexKey}`);
+      const res = await fetch(
+        `/api/v1/scan/index?index_key=${encodeURIComponent(indexKey)}${refresh ? '&refresh=true' : ''}`,
+        { signal: controller.signal }
+      );
       if (res.ok) {
         const json = await res.json();
         setIndexScanResult(json);
       }
     } catch (e) {
-      console.warn('Index scan error:', e.message);
+      if (e.name !== 'AbortError') {
+        console.warn('Index scan error:', e.message);
+      }
     } finally {
-      setIsScanningIndex(false);
+      if (indexAbortRef.current === controller) {
+        setIsScanningIndex(false);
+      }
     }
   };
 
@@ -740,13 +797,7 @@ export default function App() {
         whatsAppPhone={whatsAppPhone}
         onOpenWhatsAppModal={() => setIsWhatsAppConfigOpen(true)}
         onOpenDemat={() => setIsDematModalOpen(true)}
-        onOpenConnectBroker={() => {
-          if (!currentUser) {
-            setIsAuthModalOpen(true);
-          } else {
-            setIsConnectBrokerOpen(true);
-          }
-        }}
+        onOpenConnectBroker={() => setIsConnectBrokerOpen(true)}
         onOpenNiftyChart={() => {
           setChartIndexKey('NIFTY_50');
           setIsNiftyChartOpen(true);
@@ -1062,7 +1113,8 @@ export default function App() {
 
         {/* 4. Recent NSE IPOs (Last 1 Year) */}
         {activeMainTab === 'RECENT_IPOS' && (
-          <RecentIposPanel
+          <Suspense fallback={<div className="py-10 text-center text-xs text-gray-400 font-mono">Loading IPO tracker...</div>}>
+            <RecentIposPanel
             ipoData={ipoData}
             ipoDays={ipoDays}
             isLoading={isLoadingIpos}
@@ -1086,11 +1138,13 @@ export default function App() {
               setIsOrderModalOpen(true);
             }}
           />
+          </Suspense>
         )}
 
         {/* 3. Open Positions & Demat Portfolio with SELL Actions */}
         {activeMainTab === 'PORTFOLIO_POSITIONS' && (
-          <PortfolioPositionsPanel
+          <Suspense fallback={<div className="py-10 text-center text-xs text-gray-400 font-mono">Loading portfolio...</div>}>
+            <PortfolioPositionsPanel
             demat={demat}
             searchQuery={searchQuery}
             autotrader={autotrader}
@@ -1101,6 +1155,7 @@ export default function App() {
             onExitPosition={handleExitPosition}
             onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
           />
+          </Suspense>
         )}
 
         {/* 5. Personal Watchlist & Smart Telegram Alerts */}
@@ -1196,7 +1251,8 @@ export default function App() {
             className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <StockConfluenceCard
+            <Suspense fallback={<div className="py-16 text-center text-xs text-gray-400 font-mono bg-[#0c101a] rounded-xl border border-[#1d263a]">Loading chart &amp; thesis...</div>}>
+              <StockConfluenceCard
               stockData={selectedStock}
               dematMode={demat?.mode}
               isWatchlisted={watchlistSymbols.includes(selectedStock.symbol)}
@@ -1224,11 +1280,13 @@ export default function App() {
               hasPrev={currentIndex > 0}
               hasNext={currentIndex < currentList.length - 1}
             />
+            </Suspense>
           </div>
         </div>
       )}
 
       {/* Modals */}
+      <Suspense fallback={null}>
       <DematPortfolioModal
         isOpen={isDematModalOpen}
         onClose={() => setIsDematModalOpen(false)}
@@ -1237,11 +1295,7 @@ export default function App() {
         onResetSandbox={handleResetSandbox}
         onOpenConnectBroker={() => {
           setIsDematModalOpen(false);
-          if (!currentUser) {
-            setIsAuthModalOpen(true);
-          } else {
-            setIsConnectBrokerOpen(true);
-          }
+          setIsConnectBrokerOpen(true);
         }}
         onDisconnectBroker={handleDisconnectBroker}
       />
@@ -1340,6 +1394,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
         theme={theme}
       />
+      </Suspense>
 
       {/* Interactive Terminal Status Footer */}
       <footer className="border-t border-[#1b2336] bg-[#0b0f19] mt-2 py-3 px-4 sm:px-6 text-[11px] text-gray-500 font-mono">

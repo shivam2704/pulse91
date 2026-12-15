@@ -63,8 +63,6 @@ export default function ConnectBrokerModal({
   currentUser,
   onOpenAuthModal
 }) {
-  if (!isOpen) return null;
-
   const [selectedBroker, setSelectedBroker] = useState('Groww');
   const [formData, setFormData] = useState({
     apiKey: '',
@@ -76,6 +74,8 @@ export default function ConnectBrokerModal({
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
+
+  if (!isOpen) return null;
 
   const currentBroker = BROKERS_CONFIG[selectedBroker] || BROKERS_CONFIG.Groww;
 
@@ -150,15 +150,16 @@ export default function ConnectBrokerModal({
           </button>
         </div>
 
-        {/* Guest Lock Guard: If not signed in, show Sign In barrier */}
+        {/* Guest Lock Guard: Explain Sandbox vs Live Broker before asking for Sign In */}
         {!currentUser ? (
           <div className="mt-5 p-6 bg-[#121826] border border-amber-500/30 rounded-xl text-center">
-            <div className="w-12 h-12 mx-auto rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mb-3.5">
-              <Lock className="w-6 h-6" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-semibold mb-3">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Sandbox Paper Mode Active</span>
             </div>
-            <h4 className="text-sm font-bold text-white mb-2">Sign In Required for Real Broker Integration</h4>
+            <h4 className="text-sm font-bold text-white mb-2">Connect a Live SEBI Broker</h4>
             <p className="text-xs text-gray-400 mb-5 max-w-sm mx-auto leading-relaxed">
-              To safeguard real funds and encrypt your API keys in your private vault, connecting live broker accounts (Groww, Zerodha, Dhan, Angel One) is restricted to authenticated users.
+              You&apos;re currently trading safely in <strong className="text-gray-200">Sandbox mode</strong> with virtual capital. Sign in to encrypt your broker keys and connect Groww, Zerodha, DhanHQ, or Angel One for live execution.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
               <button
@@ -170,7 +171,7 @@ export default function ConnectBrokerModal({
                 className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs px-5 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
               >
                 <User className="w-4 h-4" />
-                <span>Sign In / Create Account</span>
+                <span>Sign In to Connect Broker</span>
               </button>
               <button
                 type="button"

@@ -9,6 +9,7 @@ import io
 import time
 import datetime
 import logging
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 import httpx
@@ -34,7 +35,7 @@ class IPOTrackerService:
         self._core_symbols = set(market_data_engine.stock_meta.keys())
         self._master_cache: List[Dict[str, Any]] = []
         self._master_fetched_at: float = 0.0
-        self._scan_cache: Dict[str, Dict[str, Any]] = {}
+        self._scan_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
 
     def fetch_recent_listings(self, days: int = 365, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Fetches NSE EQ equities listed within the last `days` days (newest first)."""
@@ -101,10 +102,10 @@ class IPOTrackerService:
                     "name": item["company_name"],
                     "sector": "Recent IPO",
                     "base_price": 0.0,
-                    "pe": 28.0,
-                    "roce": 16.0,
-                    "debt_eq": 0.3,
-                    "pat_growth": 18.0,
+                    "pe": None,
+                    "roce": None,
+                    "debt_eq": None,
+                    "pat_growth": None,
                 }
 
         def _eval_one(sym: str) -> Optional[Dict[str, Any]]:
@@ -205,7 +206,11 @@ class IPOTrackerService:
             "rankings": rankings,
         }
         if not is_exhaustive:
-            self._scan_cache[f"{days}:{limit}"] = {"_ts": now, "data": payload}
+            c_key = f"{days}:{limit}"
+            if len(self._scan_cache) >= 20 and c_key not in self._scan_cache:
+                self._scan_cache.popitem(last=False)
+            self._scan_cache[c_key] = {"_ts": now, "data": payload}
+            self._scan_cache.move_to_end(c_key)
         return payload
 
     @staticmethod

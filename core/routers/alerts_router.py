@@ -23,17 +23,18 @@ def get_whatsapp_config(account_id: str = Depends(get_current_user_id)):
     tg_link = whatsapp_alerter.get_telegram_link(account_id)
     deep_link = f"https://t.me/{bot_user}?start={link_code}" if bot_user else None
 
+    acct_cfg = whatsapp_alerter.get_account_config(account_id)
     return {
         "success": True,
-        "phone_number": whatsapp_alerter.default_phone,
-        "webhook_url": whatsapp_alerter.webhook_url,
-        "is_linked": bool(whatsapp_alerter.default_phone),
+        "phone_number": acct_cfg.get("phone"),
+        "webhook_url": acct_cfg.get("webhook"),
+        "is_linked": bool(acct_cfg.get("phone")),
         "is_telegram_linked": bool(tg_link),
         "telegram_username": tg_link.get("username") if tg_link else None,
         "telegram_bot_configured": bot_info.get("configured", False),
         "telegram_bot_username": bot_user,
         "telegram_deep_link": deep_link,
-        "recent_alerts_count": len(whatsapp_alerter.alerts_log)
+        "recent_alerts_count": whatsapp_alerter.get_account_logs_count(account_id)
     }
 
 @router.post("/telegram/config")
@@ -94,16 +95,19 @@ def send_test_telegram_alert(
     }
 
 @router.post("/config")
-def update_whatsapp_config(payload: WhatsAppConfigPayload):
+def update_whatsapp_config(
+    payload: WhatsAppConfigPayload,
+    account_id: str = Depends(get_current_user_id),
+):
     """
-    Updates the linked WhatsApp phone number and alert preferences.
+    Updates the linked WhatsApp phone number and alert preferences for this account.
     """
     try:
         clean_phone = payload.phone_number.strip() if payload.phone_number else ""
         if clean_phone:
             if not clean_phone.startswith('+'):
                 clean_phone = f"+91{clean_phone}" if len(clean_phone) == 10 else f"+{clean_phone}"
-            whatsapp_alerter.set_config(phone=clean_phone, webhook=payload.webhook_url)
+            whatsapp_alerter.set_config(phone=clean_phone, webhook=payload.webhook_url, account_id=account_id)
             return {
                 "success": True,
                 "message": f"WhatsApp successfully linked to {clean_phone}",
@@ -111,7 +115,7 @@ def update_whatsapp_config(payload: WhatsAppConfigPayload):
                 "is_linked": True
             }
         else:
-            whatsapp_alerter.default_phone = None
+            whatsapp_alerter.set_config(phone="", webhook=payload.webhook_url, account_id=account_id)
             return {
                 "success": True,
                 "message": "WhatsApp notifications disabled (No phone configured)",
@@ -122,12 +126,16 @@ def update_whatsapp_config(payload: WhatsAppConfigPayload):
         raise HTTPException(status_code=400, detail=str(e))
 
 @router.post("/test")
-def send_test_whatsapp_alert(payload: Optional[WhatsAppConfigPayload] = None):
+def send_test_whatsapp_alert(
+    payload: Optional[WhatsAppConfigPayload] = None,
+    account_id: str = Depends(get_current_user_id),
+):
     """
     Sends a test institutional trade alert receipt to verify WhatsApp connectivity.
     """
     try:
-        target_phone = payload.phone_number if payload and payload.phone_number else whatsapp_alerter.default_phone
+        acct_cfg = whatsapp_alerter.get_account_config(account_id)
+        target_phone = payload.phone_number if payload and payload.phone_number else acct_cfg.get("phone")
         test_msg = f"""⚡ *PULSE91 DEMAT GATEWAY • TEST VERIFIED*
 ━━━━━━━━━━━━━━━━━━━━
 🟢 *Status:* *WhatsApp Gateway Linked Successfully*
@@ -142,7 +150,12 @@ def send_test_whatsapp_alert(payload: Optional[WhatsAppConfigPayload] = None):
 • Monday 09:15 AM Top-15 VCP Momentum Picks
 ━━━━━━━━━━━━━━━━━━━━
 ⚡ *Pulse91 Quant Terminal* • Dalal Street Engine"""
-        res = whatsapp_alerter.dispatch_whatsapp(test_msg, target_phone, payload.webhook_url if payload else None)
+        res = whatsapp_alerter.dispatch_whatsapp(
+            test_msg,
+            target_phone,
+            payload.webhook_url if payload else None,
+            account_id=account_id,
+        )
         return {
             "success": True,
             "recipient": target_phone,
@@ -153,7 +166,7 @@ def send_test_whatsapp_alert(payload: Optional[WhatsAppConfigPayload] = None):
         raise HTTPException(status_code=400, detail=str(e))
 
 @router.post("/whatsapp/format")
-def format_whatsapp_alert(symbol: str):
+def format_whatsapp_alert(symbol: str, account_id: str = Depends(get_current_user_id)):
     """
     Generates cleanly formatted WhatsApp alert text for a given stock.
     """
@@ -169,14 +182,17 @@ def format_whatsapp_alert(symbol: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 @router.post("/whatsapp/send")
-def send_whatsapp_alert(payload: WhatsAppSendPayload):
+def send_whatsapp_alert(
+    payload: WhatsAppSendPayload,
+    account_id: str = Depends(get_current_user_id),
+):
     """
     Dispatches a live WhatsApp trade alert for a given stock.
     """
     try:
         evaluation = confluence_engine.evaluate_stock(payload.symbol)
         text = whatsapp_alerter.format_trade_alert(evaluation)
-        res = whatsapp_alerter.dispatch_whatsapp(text, payload.phone_number, payload.webhook_url)
+        res = whatsapp_alerter.dispatch_whatsapp(text, payload.phone_number, payload.webhook_url, account_id=account_id)
         return res
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

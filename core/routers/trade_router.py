@@ -120,7 +120,7 @@ def toggle_autotrader(
     if account_id.startswith("GUEST_"):
         raise HTTPException(status_code=401, detail="Sign in required to control Auto-Trader.")
     active_state = payload.is_active if payload else None
-    new_state = autotrader_engine.toggle(active_state)
+    new_state = autotrader_engine.toggle(active_state, account_id=account_id)
     return {
         "success": True,
         "is_active": new_state,
@@ -144,7 +144,8 @@ def update_autotrader_config(
     autotrader_engine.set_config(
         max_capital=payload.max_capital_per_trade,
         max_positions=payload.max_open_positions,
-        phone=payload.notification_phone
+        phone=payload.notification_phone,
+        account_id=account_id,
     )
     return {
         "success": True,
@@ -158,7 +159,7 @@ async def trigger_autotrader_cycle(account_id: str = Depends(get_current_user_id
     """
     if account_id.startswith("GUEST_"):
         raise HTTPException(status_code=401, detail="Sign in required to run Auto-Trader cycles.")
-    events = await autotrader_engine.run_cycle()
+    events = await autotrader_engine.run_cycle(account_id=account_id)
     return {
         "success": True,
         "events_count": len(events),

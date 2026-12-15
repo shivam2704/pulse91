@@ -7,12 +7,12 @@ export default function WhatsAppPreviewModal({
   stock,
   onSendWhatsApp
 }) {
-  if (!isOpen || !stock) return null;
-
   const [copied, setCopied] = useState(false);
   const [phone, setPhone] = useState(localStorage.getItem('pulse91_whatsapp_phone') || '');
   const [sending, setSending] = useState(false);
   const [sentSuccess, setSentSuccess] = useState(false);
+
+  if (!isOpen || !stock) return null;
 
   const { symbol, company_name, ltp, confluence_score, verdict, horizon_name, trade_plan, pillars } = stock;
   const p1 = pillars?.pillar_1_market_regime?.details?.nifty_trend || 'Bullish';

@@ -14,42 +14,47 @@ export default function StockOrderBookPanel({ symbol, ltp, dematMode, onExecuteO
 
   const isLiveDemat = dematMode === 'LIVE_DEMAT';
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (isCancelled = () => false) => {
     if (!symbol) return;
     setLoadingOrders(true);
     setOrdersError(null);
     try {
       const data = await api.trade.getHistory();
+      if (isCancelled()) return;
       const allOrders = data?.orders || [];
       const filtered = allOrders.filter(
         (o) => String(o.symbol || '').toUpperCase() === String(symbol).toUpperCase()
       );
       setOrders(filtered);
     } catch (err) {
-      setOrdersError(err?.message || 'Failed to load orders.');
+      if (!isCancelled()) setOrdersError(err?.message || 'Failed to load orders.');
     } finally {
-      setLoadingOrders(false);
+      if (!isCancelled()) setLoadingOrders(false);
     }
   };
 
-  const fetchIntradayPressure = async () => {
+  const fetchIntradayPressure = async (isCancelled = () => false) => {
     if (!symbol) return;
     setLoadingDepth(true);
     try {
       const res = await api.scan.getCandles(symbol, '5m', 24);
-      if (res?.candles) {
+      if (!isCancelled() && res?.candles) {
         setCandles5m(res.candles.slice(-24));
       }
     } catch {
       // Non-fatal
     } finally {
-      setLoadingDepth(false);
+      if (!isCancelled()) setLoadingDepth(false);
     }
   };
 
   useEffect(() => {
-    fetchOrders();
-    fetchIntradayPressure();
+    let cancelled = false;
+    fetchOrders(() => cancelled);
+    fetchIntradayPressure(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [symbol]);
 
   // Compute real intraday buy vs sell candle volume pressure (zero simulated bid/ask numbers)

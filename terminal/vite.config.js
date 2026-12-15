@@ -10,6 +10,8 @@ export default defineConfig({
         manualChunks: {
           'react-vendor': ['react', 'react-dom'],
           'charts-vendor': ['lightweight-charts'],
+          'recharts-vendor': ['recharts'],
+          'table-vendor': ['@tanstack/react-table'],
           'supabase-vendor': ['@supabase/supabase-js'],
           'icons-vendor': ['lucide-react']
         }

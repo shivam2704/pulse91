@@ -6,27 +6,78 @@ Multi-Channel Trade Alert Dispatcher (Telegram Bot Live + WhatsApp Webhook).
 import os
 import json
 import hashlib
+import ipaddress
+import urllib.parse
 import httpx
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
+
+
+def _validate_public_webhook_url(url: Optional[str]) -> Optional[str]:
+    clean = (url or "").strip()
+    if not clean:
+        return None
+    parsed = urllib.parse.urlparse(clean)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("Webhook URL must use https:// with a valid hostname.")
+    host = parsed.hostname.lower()
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
+        raise ValueError("Webhook URL cannot target local hosts.")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            raise ValueError("Webhook URL cannot target private IP ranges.")
+    except ValueError as e:
+        if "cannot target" in str(e):
+            raise
+    return clean
+
 
 class AlertService:
     def __init__(self):
         self.default_phone: Optional[str] = None
         self.telegram_chat_id: Optional[str] = None
         self._telegram_links: Dict[str, Dict[str, str]] = {}
+        self._phone_configs: Dict[str, Dict[str, Optional[str]]] = {}
+        self._account_logs: Dict[str, List[Dict[str, Any]]] = {}
         self.webhook_url = None
         self.alerts_log = []
         self._bot_username: Optional[str] = None
-        try:
-            from .supabase_service import supabase_service
-            stored_phone = supabase_service.get_setting("whatsapp_phone")
-            if stored_phone:
-                self.default_phone = stored_phone
-            stored_tg = supabase_service.get_setting("telegram_chat_id")
-            if stored_tg:
-                self.telegram_chat_id = stored_tg
-        except Exception:
-            pass
+
+    def get_account_config(self, account_id: str) -> Dict[str, Optional[str]]:
+        if account_id not in self._phone_configs:
+            cfg: Dict[str, Optional[str]] = {"phone": None, "webhook": None}
+            try:
+                from .supabase_service import supabase_service
+                raw = supabase_service.get_setting(f"whatsapp_config:{account_id}")
+                if isinstance(raw, dict):
+                    cfg["phone"] = raw.get("phone")
+                    cfg["webhook"] = raw.get("webhook")
+            except Exception:
+                pass
+            self._phone_configs[account_id] = cfg
+        return self._phone_configs[account_id]
+
+    def get_account_logs_count(self, account_id: str) -> int:
+        return len(self._account_logs.get(account_id, []))
+
+    def set_config(self, phone: Optional[str] = None, webhook: Optional[str] = None, account_id: Optional[str] = None):
+        safe_webhook = _validate_public_webhook_url(webhook) if webhook else None
+        if account_id:
+            cfg = self.get_account_config(account_id)
+            if phone is not None:
+                cfg["phone"] = (phone or "").strip() or None
+            if webhook is not None:
+                cfg["webhook"] = safe_webhook
+            try:
+                from .supabase_service import supabase_service
+                supabase_service.set_setting(f"whatsapp_config:{account_id}", cfg)
+            except Exception:
+                pass
+        else:
+            if phone is not None:
+                self.default_phone = (phone or "").strip() or None
+            if webhook is not None:
+                self.webhook_url = safe_webhook
 
     def _get_telegram_token(self) -> str:
         return (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
@@ -65,11 +116,9 @@ class AlertService:
 
     def unlink_telegram(self, account_id: str):
         self._telegram_links.pop(account_id, None)
-        self.telegram_chat_id = None
         try:
             from .supabase_service import supabase_service
             supabase_service.set_setting(f"telegram_link:{account_id}", "")
-            supabase_service.set_setting("telegram_chat_id", "")
         except Exception:
             pass
 
@@ -122,20 +171,10 @@ class AlertService:
                         self.set_telegram_link(account_id, str(chat["id"]), uname)
                         return {"success": True, "linked": True, "chat_id": str(chat["id"]), "username": uname}
 
-                # 2. Fallback: plain /start if user opened bot directly without deep link
-                for upd in reversed(updates):
-                    msg = upd.get("message") or upd.get("edited_message") or {}
-                    text = (msg.get("text") or "").strip()
-                    chat = msg.get("chat") or {}
-                    if chat.get("id") and text.startswith("/start"):
-                        uname = chat.get("username") or chat.get("first_name") or "Telegram User"
-                        self.set_telegram_link(account_id, str(chat["id"]), uname)
-                        return {"success": True, "linked": True, "chat_id": str(chat["id"]), "username": uname}
-
                 return {
                     "success": False,
                     "linked": False,
-                    "error": "Waiting for you to tap Start in Telegram..."
+                    "error": "Waiting for you to tap Start via the Pulse91 link in Telegram..."
                 }
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -146,7 +185,7 @@ class AlertService:
     def send_telegram(self, message: str, chat_id: Optional[str] = None, account_id: Optional[str] = None) -> Dict[str, Any]:
         token = self._get_telegram_token()
         link = self.get_telegram_link(account_id) if not chat_id else None
-        target_chat = (chat_id or (link.get("chat_id") if link else None) or self.telegram_chat_id or "").strip()
+        target_chat = (chat_id or (link.get("chat_id") if link else None) or ("" if account_id else self.telegram_chat_id) or "").strip()
         if not token:
             return {"success": False, "error": "TELEGRAM_BOT_TOKEN is not configured on server."}
         if not target_chat:
@@ -290,14 +329,15 @@ class AlertService:
         if tg_link and self._get_telegram_token():
             tg_result = self.send_telegram(message, chat_id=tg_link.get("chat_id"), account_id=account_id)
 
-        target_phone = phone_number or self.default_phone
+        acct_cfg = self.get_account_config(account_id) if account_id else {}
+        target_phone = phone_number or (acct_cfg.get("phone") if account_id else self.default_phone)
         if not target_phone:
             if tg_result and tg_result.get("success"):
                 return {
                     "success": True,
                     "channel": "Telegram",
-                    "recipient": self.telegram_chat_id,
-                    "message": f"Telegram alert sent to {self.telegram_chat_id}."
+                    "recipient": tg_link.get("chat_id") if tg_link else None,
+                    "message": "Telegram alert sent."
                 }
             return {
                 "success": True,
@@ -307,16 +347,17 @@ class AlertService:
                 "message": "Notification skipped: No WhatsApp phone or Telegram Chat ID configured (optional)."
             }
 
-        target_webhook = webhook_url or self.webhook_url
+        target_webhook = _validate_public_webhook_url(webhook_url) if webhook_url else (acct_cfg.get("webhook") if account_id else self.webhook_url)
 
         log_entry = {
             "recipient": target_phone,
             "message": message,
             "channel": "WhatsApp"
         }
-        self.alerts_log.insert(0, log_entry)
-        if len(self.alerts_log) > 100:
-            self.alerts_log = self.alerts_log[:100]
+        acct_logs = self._account_logs.setdefault(account_id or "DEFAULT", [])
+        acct_logs.insert(0, log_entry)
+        if len(acct_logs) > 100:
+            del acct_logs[100:]
 
         if target_webhook:
             try:

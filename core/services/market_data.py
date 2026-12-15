@@ -5,13 +5,14 @@ NSE/BSE Market Data, Indices Universe, and Multi-Timeframe Price & Delivery Anal
 
 import math
 import time
-import random
 import datetime
-import urllib.request
 import json
 import csv
 import io
 import logging
+import threading
+from collections import OrderedDict
+import httpx
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any, Optional
 
@@ -113,12 +114,20 @@ class MarketDataEngine:
         self.indices = NSE_INDICES
         self.stock_meta = STOCK_METADATA
         self._indices_synced_at: float = 0.0
-        self._price_cache: Dict[str, float] = {}
+        self._cache_lock = threading.RLock()
+        self._regime_lock = threading.Lock()
+        self._http_client = httpx.Client(
+            timeout=5.0,
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=30, max_keepalive_connections=15),
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        )
+        self._price_cache: OrderedDict[str, float] = OrderedDict()
         self._price_timestamp_cache: Dict[str, float] = {}
         self._nifty_cache: Dict[str, Any] = {"data": None, "timestamp": 0}
         self._index_quote_cache: Dict[str, Dict[str, Any]] = {}
         self._nifty_candle_cache: Dict[str, Dict[str, Any]] = {}
-        self._stock_candle_cache: Dict[str, Dict[str, Any]] = {}
+        self._stock_candle_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self._fii_dii_cache: Dict[str, Any] = {"data": None, "timestamp": 0}
         self._breadth_cache: Dict[str, Any] = {"data": None, "timestamp": 0}
         self._load_indices_db_backup()
@@ -155,26 +164,26 @@ class MarketDataEngine:
 
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}?interval=1d&range=1d"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urllib.request.urlopen(req, timeout=3.5) as resp:
-                data = json.loads(resp.read().decode())
-                meta = data["chart"]["result"][0]["meta"]
-                ltp = float(meta.get("regularMarketPrice"))
+            resp = self._http_client.get(url, timeout=3.5)
+            resp.raise_for_status()
+            data = resp.json()
+            meta = data["chart"]["result"][0]["meta"]
+            ltp = float(meta.get("regularMarketPrice"))
 
-                official_pct = meta.get("regularMarketChangePercent")
-                if official_pct is not None:
-                    change_pct = round(float(official_pct), 2)
-                else:
-                    prev_close = float(meta.get("chartPreviousClose") or meta.get("previousClose") or ltp)
-                    change_pct = round(((ltp - prev_close) / max(1.0, prev_close)) * 100, 2)
+            official_pct = meta.get("regularMarketChangePercent")
+            if official_pct is not None:
+                change_pct = round(float(official_pct), 2)
+            else:
+                prev_close = float(meta.get("chartPreviousClose") or meta.get("previousClose") or ltp)
+                change_pct = round(((ltp - prev_close) / max(1.0, prev_close)) * 100, 2)
 
-                res = {
-                    "ltp": round(ltp, 2),
-                    "previous_close": float(meta.get("chartPreviousClose") or meta.get("previousClose") or ltp),
-                    "change_pct": change_pct,
-                }
-                self._index_quote_cache[yahoo_symbol] = {"data": res, "timestamp": now}
-                return res
+            res = {
+                "ltp": round(ltp, 2),
+                "previous_close": float(meta.get("chartPreviousClose") or meta.get("previousClose") or ltp),
+                "change_pct": change_pct,
+            }
+            self._index_quote_cache[yahoo_symbol] = {"data": res, "timestamp": now}
+            return res
         except Exception as e:
             logger.debug(f"Live index quote fetch notice ({yahoo_symbol}): {e}")
             if cached and cached.get("data"):
@@ -256,12 +265,12 @@ class MarketDataEngine:
         sym = symbol.upper().replace(".NS", "").replace(" ", "")
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS?interval=1d&range=1d"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
-                data = json.loads(resp.read().decode())
+            resp = self._http_client.get(url, timeout=3.0)
+            if resp.status_code == 200:
+                data = resp.json()
                 meta = data["chart"]["result"][0]["meta"]
                 ltp = float(meta.get("regularMarketPrice", 0))
-                if ltp > 0:
+                if ltp > 0 and math.isfinite(ltp):
                     return round(ltp, 2)
         except Exception:
             pass
@@ -277,30 +286,31 @@ class MarketDataEngine:
             return self._fetch_real_vix()["ltp"] or 0.0
 
         now = time.time()
-        cached = self._price_cache.get(sym)
-        cache_time = self._price_timestamp_cache.get(sym, 0)
+        with self._cache_lock:
+            cached = self._price_cache.get(sym)
+            cache_time = self._price_timestamp_cache.get(sym, 0)
         cache_duration = 60.0 if is_nse_market_open() else 600.0
 
         if cached is None or (now - cache_time > cache_duration):
             live_p = self._fetch_stock_live_price(sym)
-            if live_p is not None:
-                self._price_cache[sym] = live_p
-                self._price_timestamp_cache[sym] = now
-                cached = live_p
+            if live_p is not None and live_p > 0:
+                with self._cache_lock:
+                    if len(self._price_cache) >= 500 and sym not in self._price_cache:
+                        old_sym, _ = self._price_cache.popitem(last=False)
+                        self._price_timestamp_cache.pop(old_sym, None)
+                    self._price_cache[sym] = live_p
+                    self._price_cache.move_to_end(sym)
+                    self._price_timestamp_cache[sym] = now
+                    cached = live_p
 
         meta = self.stock_meta.get(sym)
-        if cached is not None:
-            base = cached
-        elif meta:
-            base = meta["base_price"]
-        elif fallback_price is not None and fallback_price > 0:
-            base = fallback_price
-        else:
-            base = 100.00
-
-        # Return exact live / EOD settlement price without synthetic jitter
-        self._price_cache[sym] = round(base, 2)
-        return self._price_cache[sym]
+        if cached is not None and cached > 0:
+            return round(cached, 2)
+        if meta and (meta.get("base_price") or 0) > 0:
+            return round(float(meta["base_price"]), 2)
+        if fallback_price is not None and fallback_price > 0:
+            return round(float(fallback_price), 2)
+        return 0.0
 
     def sync_live_indices(self, force: bool = False) -> bool:
         """
@@ -467,6 +477,10 @@ class MarketDataEngine:
         Checks real 20 EMA, 50 EMA, mathematical ADX, and NSE Advance/Decline breadth.
         Strictly respects NSE market hours (09:15 to 15:30 IST).
         """
+        with self._regime_lock:
+            return self._get_market_regime_locked()
+
+    def _get_market_regime_locked(self) -> Dict[str, Any]:
         market_open = is_nse_market_open()
         real_nifty = self._fetch_real_nifty()
         real_sensex = self._fetch_real_sensex()
@@ -548,9 +562,11 @@ class MarketDataEngine:
         else:
             cache_duration = 1800.0
 
-        cached = self._stock_candle_cache.get(cache_key)
-        if cached and (now - cached.get("timestamp", 0) < cache_duration):
-            return cached.get("candles")
+        with self._cache_lock:
+            cached = self._stock_candle_cache.get(cache_key)
+            if cached and (now - cached.get("timestamp", 0) < cache_duration):
+                self._stock_candle_cache.move_to_end(cache_key)
+                return cached.get("candles")
 
         tf_map = {
             "1m": ("1m", "5d"),
@@ -581,220 +597,91 @@ class MarketDataEngine:
 
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{target_symbol}?interval={interval}&range={range_}"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urllib.request.urlopen(req, timeout=4.0) as resp:
-                data = json.loads(resp.read().decode())
-                result = data["chart"]["result"][0]
-                timestamps = result.get("timestamp", [])
-                indicators = result.get("indicators", {}).get("quote", [{}])[0]
-                candles = []
-                for i, t in enumerate(timestamps):
-                    o = indicators.get("open", [None])[i]
-                    h = indicators.get("high", [None])[i]
-                    l = indicators.get("low", [None])[i]
-                    c = indicators.get("close", [None])[i]
-                    v = indicators.get("volume", [0])[i] or 0
-                    if None in (o, h, l, c):
-                        continue
-                    candles.append({
-                        "time": t,
-                        "open": round(float(o), 2),
-                        "high": round(float(h), 2),
-                        "low": round(float(l), 2),
-                        "close": round(float(c), 2),
-                        "volume": int(v)
-                    })
+            resp = self._http_client.get(url, timeout=4.0)
+            resp.raise_for_status()
+            data = resp.json()
+            result = data["chart"]["result"][0]
+            timestamps = result.get("timestamp", [])
+            indicators = result.get("indicators", {}).get("quote", [{}])[0]
+            opens = indicators.get("open") or []
+            highs = indicators.get("high") or []
+            lows = indicators.get("low") or []
+            closes_raw = indicators.get("close") or []
+            vols = indicators.get("volume") or []
+            candles = []
+            for i, t in enumerate(timestamps):
+                if i >= len(opens) or i >= len(highs) or i >= len(lows) or i >= len(closes_raw):
+                    break
+                o, h, l, c = opens[i], highs[i], lows[i], closes_raw[i]
+                v = (vols[i] if i < len(vols) else 0) or 0
+                if None in (o, h, l, c):
+                    continue
+                fo, fh, fl, fc = float(o), float(h), float(l), float(c)
+                if not (math.isfinite(fo) and math.isfinite(fh) and math.isfinite(fl) and math.isfinite(fc)):
+                    continue
+                candles.append({
+                    "time": t,
+                    "open": round(fo, 2),
+                    "high": round(fh, 2),
+                    "low": round(fl, 2),
+                    "close": round(fc, 2),
+                    "volume": int(v)
+                })
 
-                if not candles:
-                    return None
+            if not candles:
+                return None
 
-                # Resample 1m bars into 3m OHLCV buckets if 3m timeframe requested
-                if timeframe == "3m":
-                    buckets: Dict[int, Dict[str, Any]] = {}
-                    for c in candles:
-                        b_time = (c["time"] // 180) * 180
-                        if b_time not in buckets:
-                            buckets[b_time] = {
-                                "time": b_time,
-                                "open": c["open"],
-                                "high": c["high"],
-                                "low": c["low"],
-                                "close": c["close"],
-                                "volume": c["volume"],
-                            }
-                        else:
-                            b = buckets[b_time]
-                            b["high"] = max(b["high"], c["high"])
-                            b["low"] = min(b["low"], c["low"])
-                            b["close"] = c["close"]
-                            b["volume"] += c["volume"]
-                    candles = [buckets[k] for k in sorted(buckets.keys())]
+            # Resample 1m bars into 3m OHLCV buckets if 3m timeframe requested
+            if timeframe == "3m":
+                buckets: Dict[int, Dict[str, Any]] = {}
+                for c in candles:
+                    b_time = (c["time"] // 180) * 180
+                    if b_time not in buckets:
+                        buckets[b_time] = {
+                            "time": b_time,
+                            "open": c["open"],
+                            "high": c["high"],
+                            "low": c["low"],
+                            "close": c["close"],
+                            "volume": c["volume"],
+                        }
+                    else:
+                        b = buckets[b_time]
+                        b["high"] = max(b["high"], c["high"])
+                        b["low"] = min(b["low"], c["low"])
+                        b["close"] = c["close"]
+                        b["volume"] += c["volume"]
+                candles = [buckets[k] for k in sorted(buckets.keys())]
 
-                # Compute MAs for institutional trend confluence
-                closes = [c["close"] for c in candles]
-                for i, c in enumerate(candles):
-                    c["ma20"] = round(sum(closes[i - 19 : i + 1]) / 20.0, 2) if i >= 19 else None
-                    c["ma50"] = round(sum(closes[i - 49 : i + 1]) / 50.0, 2) if i >= 49 else None
-                    c["ma200"] = round(sum(closes[i - 199 : i + 1]) / 200.0, 2) if i >= 199 else None
+            # Compute MAs for institutional trend confluence
+            closes = [c["close"] for c in candles]
+            for i, c in enumerate(candles):
+                c["ma20"] = round(sum(closes[i - 19 : i + 1]) / 20.0, 2) if i >= 19 else None
+                c["ma50"] = round(sum(closes[i - 49 : i + 1]) / 50.0, 2) if i >= 49 else None
+                c["ma200"] = round(sum(closes[i - 199 : i + 1]) / 200.0, 2) if i >= 199 else None
 
-                if len(self._stock_candle_cache) >= 300:
-                    oldest_key = min(self._stock_candle_cache, key=lambda k: self._stock_candle_cache[k]["timestamp"])
-                    self._stock_candle_cache.pop(oldest_key, None)
+            with self._cache_lock:
+                if len(self._stock_candle_cache) >= 100 and cache_key not in self._stock_candle_cache:
+                    self._stock_candle_cache.popitem(last=False)
                 self._stock_candle_cache[cache_key] = {"candles": candles, "timestamp": now}
-                return candles
+                self._stock_candle_cache.move_to_end(cache_key)
+            return candles
         except Exception as e:
             logger.debug(f"Stock candle fetch notice for {sym} ({timeframe}): {e}")
-            if cached and cached.get("candles"):
-                return cached["candles"]
+            with self._cache_lock:
+                cached = self._stock_candle_cache.get(cache_key)
+                if cached and cached.get("candles"):
+                    return cached["candles"]
             return None
 
     def generate_candles(self, symbol: str, timeframe: str = "D", count: int = 0) -> List[Dict[str, Any]]:
         """
         Fetches real historical OHLCV exchange candles with moving averages (20, 50, 200)
-        for any Indian equity or index.
+        for any Indian equity or index. Returns [] if upstream is unreachable and no cache exists.
         """
         sym = symbol.upper()
         real_candles = self._fetch_stock_candles(sym, timeframe)
-        if real_candles:
-            return real_candles
-        current_p = self.get_live_price(sym)
-        now = time.time()
-
-        if timeframe == "W":
-            interval_secs = 86400 * 7
-            visible_count = 104
-            warmup_count = 52
-        elif timeframe == "D":
-            interval_secs = 86400
-            visible_count = 250
-            warmup_count = 200  # 200 warm-up bars so 200-DMA starts at the very first visible candle!
-        elif timeframe == "1H":
-            interval_secs = 3600
-            visible_count = 120
-            warmup_count = 200  # 200 warm-up bars for 200-period hourly baseline
-        else:  # Intraday: 1m, 3m, 5m, 15m
-            intraday_secs = {"1m": 60, "3m": 180, "5m": 300, "15m": 900}
-            interval_secs = intraday_secs.get(timeframe, 900)
-            visible_count = 120
-            warmup_count = 200  # 200 warm-up bars so 200-period intraday MA is accurate & close to price
-
-        actual_visible = count if count > 0 else visible_count
-        total_count = actual_visible + warmup_count
-        all_candles = []
-
-        if timeframe in ("1m", "3m", "5m", "15m"):
-            # Realistic intraday session waves (25 bars per trading day)
-            base = current_p * 0.985
-            price = base
-            for i in range(total_count):
-                t = int(now - (total_count - i) * interval_secs)
-                day_cycle = math.sin((i % 25) / 25.0 * 2 * math.pi)
-                macro_progress = i / float(max(1, total_count - 1))
-                target = current_p * (0.982 + 0.018 * macro_progress) + (current_p * 0.006 * day_cycle)
-                drift = (target - price) * 0.15 + price * random.uniform(-0.003, 0.003)
-                open_p = price
-                close_p = open_p + drift
-                spread = abs(drift) + price * random.uniform(0.001, 0.003)
-                high_p = max(open_p, close_p) + spread * random.uniform(0.2, 0.6)
-                low_p = min(open_p, close_p) - spread * random.uniform(0.2, 0.6)
-                vol = int(random.uniform(20000, 180000))
-                all_candles.append({
-                    "time": t, "open": round(open_p, 2), "high": round(high_p, 2),
-                    "low": round(low_p, 2), "close": round(close_p, 2), "volume": vol
-                })
-                price = close_p
-
-        elif timeframe == "1H":
-            # Hourly swing structure across 3-4 weeks
-            base = current_p * 0.965
-            price = base
-            for i in range(total_count):
-                t = int(now - (total_count - i) * interval_secs)
-                swing_cycle = math.sin(i / 15.0 * 2 * math.pi)
-                macro_progress = i / float(max(1, total_count - 1))
-                target = current_p * (0.96 + 0.04 * macro_progress) + (current_p * 0.012 * swing_cycle)
-                drift = (target - price) * 0.12 + price * random.uniform(-0.005, 0.005)
-                open_p = price
-                close_p = open_p + drift
-                spread = abs(drift) + price * random.uniform(0.002, 0.005)
-                high_p = max(open_p, close_p) + spread * random.uniform(0.3, 0.7)
-                low_p = min(open_p, close_p) - spread * random.uniform(0.3, 0.7)
-                vol = int(random.uniform(80000, 450000))
-                all_candles.append({
-                    "time": t, "open": round(open_p, 2), "high": round(high_p, 2),
-                    "low": round(low_p, 2), "close": round(close_p, 2), "volume": vol
-                })
-                price = close_p
-
-        elif timeframe == "D":
-            # 1-Year Daily Minervini Volatility Contraction Pattern (VCP)
-            base = current_p * 0.76
-            price = base
-            for i in range(total_count):
-                t = int(now - (total_count - i) * interval_secs)
-                progress = i / float(max(1, total_count - 1))
-                if progress < 0.45:
-                    target = current_p * (0.76 + 0.22 * (progress / 0.45))
-                elif progress < 0.68:
-                    sub = (progress - 0.45) / 0.23
-                    target = current_p * (0.98 - 0.12 * math.sin(sub * math.pi))
-                elif progress < 0.88:
-                    sub = (progress - 0.68) / 0.20
-                    target = current_p * (0.98 - 0.06 * math.sin(sub * math.pi))
-                else:
-                    sub = (progress - 0.88) / 0.12
-                    target = current_p * (0.98 - 0.025 * (1 - sub) + 0.02 * sub)
-
-                drift = (target - price) * 0.09 + price * random.uniform(-0.012, 0.014)
-                open_p = price
-                close_p = open_p + drift
-                spread = abs(drift) + price * random.uniform(0.003, 0.008)
-                high_p = max(open_p, close_p) + spread * random.uniform(0.3, 0.8)
-                low_p = min(open_p, close_p) - spread * random.uniform(0.3, 0.8)
-                vol_mult = 2.4 if i > total_count - 8 else 1.0
-                vol = int(random.uniform(900000, 2400000) * vol_mult)
-                all_candles.append({
-                    "time": t, "open": round(open_p, 2), "high": round(high_p, 2),
-                    "low": round(low_p, 2), "close": round(close_p, 2), "volume": vol
-                })
-                price = close_p
-
-        else: # W (Weekly 2-Year accumulation)
-            base = current_p * 0.70
-            price = base
-            for i in range(total_count):
-                t = int(now - (total_count - i) * interval_secs)
-                progress = i / float(max(1, total_count - 1))
-                target = current_p * (0.70 + 0.30 * progress) + (current_p * 0.03 * math.sin(progress * 4 * math.pi))
-                drift = (target - price) * 0.10 + price * random.uniform(-0.018, 0.020)
-                open_p = price
-                close_p = open_p + drift
-                spread = abs(drift) + price * random.uniform(0.005, 0.012)
-                high_p = max(open_p, close_p) + spread * random.uniform(0.4, 0.9)
-                low_p = min(open_p, close_p) - spread * random.uniform(0.4, 0.9)
-                vol = int(random.uniform(3500000, 9500000))
-                all_candles.append({
-                    "time": t, "open": round(open_p, 2), "high": round(high_p, 2),
-                    "low": round(low_p, 2), "close": round(close_p, 2), "volume": vol
-                })
-                price = close_p
-
-        if all_candles:
-            all_candles[-1]["close"] = round(current_p, 2)
-            all_candles[-1]["high"] = max(all_candles[-1]["high"], round(current_p, 2))
-            all_candles[-1]["low"] = min(all_candles[-1]["low"], round(current_p, 2))
-
-        # Compute moving averages with strict bounds checks (never wrap negative indices!)
-        close_prices = [c["close"] for c in all_candles]
-        visible_candles = all_candles[warmup_count:]
-
-        for idx_vis, c in enumerate(visible_candles):
-            abs_idx = warmup_count + idx_vis
-            c["ma20"] = round(sum(close_prices[abs_idx - 19 : abs_idx + 1]) / 20.0, 2) if abs_idx >= 19 else None
-            c["ma50"] = round(sum(close_prices[abs_idx - 49 : abs_idx + 1]) / 50.0, 2) if abs_idx >= 49 else None
-            c["ma200"] = round(sum(close_prices[abs_idx - 199 : abs_idx + 1]) / 200.0, 2) if abs_idx >= 199 else None
-
-        return visible_candles
+        return real_candles or []
 
     def _fetch_live_fundamentals(self, symbol: str) -> Dict[str, Optional[float]]:
         """Fetches live Stock P/E and ROCE % from Screener.in (24h bounded cache, returns None if unavailable)."""

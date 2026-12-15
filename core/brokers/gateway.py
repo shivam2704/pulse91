@@ -9,6 +9,8 @@ import json
 import os
 import datetime
 import asyncio
+import threading
+import uuid
 from typing import Dict, List, Any, Optional
 from ..services import market_data_engine, whatsapp_alerter, supabase_service
 from ..services.crypto_service import encrypt_broker_credentials, decrypt_broker_credentials
@@ -20,6 +22,15 @@ class BrokerEngine:
         self.supabase = supabase_service
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._adapters: Dict[str, Dict[str, Any]] = {}
+        self._account_locks: Dict[str, threading.RLock] = {}
+        self._locks_guard = threading.Lock()
+
+    def _get_account_lock(self, account_id: Optional[str]) -> threading.RLock:
+        key = account_id or "DEFAULT"
+        with self._locks_guard:
+            if key not in self._account_locks:
+                self._account_locks[key] = threading.RLock()
+            return self._account_locks[key]
 
     def get_adapter(self, account_id: str, broker_key: str):
         """Returns an isolated per-account broker adapter instance (zero cross-user leakage)."""
@@ -375,6 +386,10 @@ class BrokerEngine:
         Executes an order into Sandbox virtual Demat or live broker for this user account.
         Supports CNC (Demat Delivery) and MIS (Intraday).
         """
+        with self._get_account_lock(account_id):
+            return self._place_order_locked(order_data, account_id)
+
+    def _place_order_locked(self, order_data: Dict[str, Any], account_id: Optional[str] = None) -> Dict[str, Any]:
         sess = self._get_or_create_session(account_id)
         symbol = order_data["symbol"].upper()
         quantity = int(order_data.get("quantity", 1))
@@ -393,7 +408,7 @@ class BrokerEngine:
         if side == "BUY" and required_capital > available_cash:
             raise ValueError(f"Insufficient funds: Required ₹{required_capital}, Available ₹{available_cash:.2f}")
 
-        order_id = f"ORD_{int(time.time())}_{symbol}"
+        order_id = f"ORD_{uuid.uuid4().hex[:8].upper()}_{symbol}"
         broker_order_id = None
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = (sess["broker_name"] or "").lower()
@@ -542,6 +557,10 @@ class BrokerEngine:
         Squares off an open position or Demat holding at current market price for this user account.
         Automatically books realized PnL and fires instant WhatsApp notification.
         """
+        with self._get_account_lock(account_id):
+            return self._exit_position_locked(symbol, account_id)
+
+    def _exit_position_locked(self, symbol: str, account_id: Optional[str] = None) -> Dict[str, Any]:
         sess = self._get_or_create_session(account_id)
         sym = symbol.upper()
         ltp = self.market_data.get_live_price(sym)
@@ -559,7 +578,7 @@ class BrokerEngine:
             sess["positions"].remove(pos)
 
             order_record = {
-                "order_id": f"ORD_EXIT_{int(time.time())}_{sym}",
+                "order_id": f"ORD_EXIT_{uuid.uuid4().hex[:8].upper()}_{sym}",
                 "account_id": sess["account_id"],
                 "symbol": sym,
                 "side": "SELL",
@@ -605,7 +624,7 @@ class BrokerEngine:
             pnl_pct = round(((ltp - entry_price) / max(1.0, entry_price)) * 100, 2)
             settled_amt = round(qty * ltp, 2)
 
-            order_id = f"ORD_SELL_{int(time.time())}_{sym}"
+            order_id = f"ORD_SELL_{uuid.uuid4().hex[:8].upper()}_{sym}"
             if sess["active_mode"] == "LIVE_DEMAT":
                 b_name = (sess["broker_name"] or "").lower()
                 if "groww" in b_name:

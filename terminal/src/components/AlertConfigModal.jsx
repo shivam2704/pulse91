@@ -8,8 +8,6 @@ export default function AlertConfigModal({
   currentPhone,
   onUpdatePhone
 }) {
-  if (!isOpen) return null;
-
   const [activeChannel, setActiveChannel] = useState('TELEGRAM'); // 'TELEGRAM' | 'WHATSAPP'
   const [isTgLinked, setIsTgLinked] = useState(() => localStorage.getItem('pulse91_tg_linked') === 'true');
   const [tgUsername, setTgUsername] = useState(() => localStorage.getItem('pulse91_tg_username') || null);
@@ -61,6 +59,8 @@ export default function AlertConfigModal({
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [isOpen]);
+
+  if (!isOpen) return null;
 
   const checkTelegramConnection = async (silent = false) => {
     try {

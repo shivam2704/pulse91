@@ -23,8 +23,8 @@ def connect_user_broker(
     authenticates with the broker's official API, and synchronizes their Demat portfolio.
     Guarantees isolation to the user's specific account_id.
     """
-    # Always bind live broker mode to the authenticated JWT account_id when signed in
-    user_account = account_id if not account_id.startswith("GUEST_") else (payload.account_id or account_id)
+    # Always bind strictly to authenticated account_id from JWT/session (never trust payload.account_id)
+    user_account = account_id
     if user_account.startswith("GUEST_"):
         raise HTTPException(
             status_code=401,
@@ -191,28 +191,26 @@ def switch_demat_mode(
     """
     try:
         if payload.mode.upper() == "LIVE_DEMAT":
-            target_acc = payload.account_id or account_id
-            if target_acc.startswith("GUEST_"):
+            if account_id.startswith("GUEST_"):
                 raise HTTPException(
                     status_code=401,
                     detail="Authentication required: Please sign in or create an account to activate Live Demat mode."
                 )
             b_name = (payload.broker or "Groww").upper()
             if "GROWW" in b_name:
-                from ..brokers.groww import groww_adapter
-                if not groww_adapter.api_key:
+                adapter = broker_engine.get_adapter(account_id, "groww")
+                if not adapter.api_key:
                     raise ValueError("Groww is not authenticated. Please connect your API Key & Secret via 'Connect Broker'.")
             elif "DHAN" in b_name:
-                from ..brokers.dhan import dhan_adapter
-                if not dhan_adapter.client_id or not dhan_adapter.access_token:
+                adapter = broker_engine.get_adapter(account_id, "dhan")
+                if not adapter.client_id or not adapter.access_token:
                     raise ValueError("DhanHQ is not authenticated. Please connect your Client ID & Access Token via 'Connect Broker'.")
             elif "ZERODHA" in b_name or "KITE" in b_name:
-                from ..brokers.zerodha import zerodha_adapter
-                if not zerodha_adapter.api_key:
+                adapter = broker_engine.get_adapter(account_id, "zerodha")
+                if not adapter.api_key:
                     raise ValueError("Zerodha is not authenticated. Please connect your Kite API credentials via 'Connect Broker'.")
 
-        target_acc = payload.account_id or account_id
-        res = broker_engine.set_mode(payload.mode, payload.broker or "Groww", account_id=target_acc)
+        res = broker_engine.set_mode(payload.mode, payload.broker or "Groww", account_id=account_id)
         return {"success": True, **res}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

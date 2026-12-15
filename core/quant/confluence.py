@@ -178,17 +178,18 @@ class ConfluenceEngine:
 
         # Determine Exact Entry, Stop-Loss, and Take-Profit Targets from Real ATR
         atr = indicators["atr"]
-        entry_low = round(ltp * 0.998, 2)
-        entry_high = round(ltp * 1.004, 2)
+        safe_ltp = ltp if ltp and ltp > 0 else 0.0
+        entry_low = round(safe_ltp * 0.998, 2)
+        entry_high = round(safe_ltp * 1.004, 2)
 
-        sl_distance = max(atr * 1.5, ltp * 0.02)
-        sl_price = round(ltp - sl_distance, 2)
-        sl_percent = round(((ltp - sl_price) / ltp) * 100, 2)
+        sl_distance = max(atr * 1.5, safe_ltp * 0.02)
+        sl_price = round(safe_ltp - sl_distance, 2)
+        sl_percent = round(((safe_ltp - sl_price) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
 
-        target_1 = round(ltp + (sl_distance * 2.0), 2)
-        target_1_pct = round(((target_1 - ltp) / ltp) * 100, 2)
-        target_2 = round(ltp + (sl_distance * 3.2), 2)
-        target_2_pct = round(((target_2 - ltp) / ltp) * 100, 2)
+        target_1 = round(safe_ltp + (sl_distance * 2.0), 2)
+        target_1_pct = round(((target_1 - safe_ltp) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
+        target_2 = round(safe_ltp + (sl_distance * 3.2), 2)
+        target_2_pct = round(((target_2 - safe_ltp) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
 
         # Minervini VCP & CANSLIM Strategy Analytics (Calculated from real candles)
         trend_template = minervini_vcp_engine.evaluate_trend_template(ltp, indicators)
@@ -312,13 +313,20 @@ class ConfluenceEngine:
             details["regime_alignment"] = f"DEFENSIVE / LAGGING DRAG ({sector} underperforming Nifty)"
 
         # 3. Official FII/DII Net Flow & ADX (6 pts)
-        adx = regime.get("adx_14", 22.0)
-        net_flow = regime.get("fii_dii_net_flow_cr", 1000)
-        flow_pt = 3.0 if net_flow > 0 else 1.0
-        adx_pt = 3.0 if adx >= 20.0 else 1.5
+        adx = regime.get("adx_14")
+        net_flow = regime.get("fii_dii_net_flow_cr")
+        flow_pt = 3.0 if (net_flow is not None and net_flow > 0) else (1.5 if net_flow is None else 1.0)
+        adx_pt = 3.0 if (adx is not None and adx >= 20.0) else 1.5
         score += (flow_pt + adx_pt)
-        details["macro_liquidity"] = f"FII/DII Net: +₹{net_flow:.0f} Cr | ADX: {adx:.1f}"
-        details["trend_strength"] = f"ADX {adx:.1f} ({'Strong Trend' if adx >= 25.0 else 'Moderate Trend' if adx >= 18.0 else 'Range-Bound'})"
+        flow_str = f"{net_flow:+.0f} Cr" if net_flow is not None else "N/A"
+        adx_str = f"{adx:.1f}" if adx is not None else "N/A"
+        adx_label = (
+            "Unavailable"
+            if adx is None
+            else ("Strong Trend" if adx >= 25.0 else "Moderate Trend" if adx >= 18.0 else "Range-Bound")
+        )
+        details["macro_liquidity"] = f"FII/DII Net: ₹{flow_str} | ADX: {adx_str}"
+        details["trend_strength"] = f"ADX {adx_str} ({adx_label})"
 
         return round(min(20.0, score), 1), details
 

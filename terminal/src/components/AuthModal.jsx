@@ -3,14 +3,15 @@ import { X, Lock, Mail, User, ShieldCheck, LogOut, ArrowRight, Loader2, AlertCir
 import { signInWithEmail, signUpWithEmail, signInWithGoogle, signOut, isSupabaseConfigured } from '../services/supabaseAuth';
 
 export default function AuthModal({ isOpen, onClose, user, onAuthSuccess }) {
-  if (!isOpen) return null;
-
   const [mode, setMode] = useState('SIGN_IN'); // 'SIGN_IN' or 'SIGN_UP'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,8 +37,6 @@ export default function AuthModal({ isOpen, onClose, user, onAuthSuccess }) {
       setLoading(false);
     }
   };
-
-  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleGoogleSignIn = async () => {
     setError(null);

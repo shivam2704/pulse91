@@ -69,15 +69,15 @@ export default function HeaderNavbar({
         </div>
 
         {/* Live Index Tickers (Middle) */}
-        <div className="hidden xl:flex items-center gap-2 text-xs whitespace-nowrap min-w-0">
+        <div className="hidden xl:flex flex-1 min-w-0 items-center justify-center gap-1 min-[1400px]:gap-1.5 2xl:gap-2 text-xs whitespace-nowrap overflow-hidden px-1">
           <button
             type="button"
             onClick={onOpenNiftyChart}
             title="Click to view NIFTY 50 Benchmark Interactive Candlestick Chart"
-            className="flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm"
+            className="flex items-center gap-1.5 bg-[#121824] hover:bg-[#151f33] px-2 py-1 2xl:px-2.5 2xl:py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm shrink-0"
           >
             <div className="flex items-center gap-1.5">
-              <BarChart2 className="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
+              <BarChart2 className="hidden 2xl:block w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
               <span className="text-gray-400 group-hover:text-gray-200 font-semibold text-[11px] transition-colors">NIFTY 50</span>
             </div>
             {market?.nifty_50 ? (
@@ -99,10 +99,10 @@ export default function HeaderNavbar({
             type="button"
             onClick={() => (onOpenIndexChart ? onOpenIndexChart('SENSEX') : onOpenNiftyChart?.('SENSEX'))}
             title="Click to view BSE SENSEX Interactive Candlestick Chart"
-            className="flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm"
+            className="hidden min-[1340px]:flex items-center gap-1.5 bg-[#121824] hover:bg-[#151f33] px-2 py-1 2xl:px-2.5 2xl:py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm shrink-0"
           >
             <div className="flex items-center gap-1.5">
-              <BarChart2 className="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
+              <BarChart2 className="hidden 2xl:block w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
               <span className="text-gray-400 group-hover:text-gray-200 font-semibold text-[11px] transition-colors">SENSEX</span>
             </div>
             {market?.sensex_ltp != null ? (
@@ -126,10 +126,10 @@ export default function HeaderNavbar({
             type="button"
             onClick={() => (onOpenIndexChart ? onOpenIndexChart('INDIA_VIX') : onOpenNiftyChart?.('INDIA_VIX'))}
             title="Click to view India VIX Chart (< 15: Calm, 15–20: Moderate, > 20: Elevated)"
-            className="flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm"
+            className="flex items-center gap-1.5 bg-[#121824] hover:bg-[#151f33] px-2 py-1 2xl:px-2.5 2xl:py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/50 transition-all cursor-pointer group text-left shadow-sm shrink-0"
           >
             <div className="flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
+              <Activity className="hidden 2xl:block w-3.5 h-3.5 text-gray-400 group-hover:text-emerald-400 transition-colors" />
               <span className="text-gray-400 group-hover:text-gray-200 font-semibold text-[11px] transition-colors">VIX</span>
             </div>
             {market?.india_vix != null ? (
@@ -149,7 +149,7 @@ export default function HeaderNavbar({
           </button>
 
           <div 
-            className="hidden 2xl:flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/30 transition-all cursor-help"
+            className="hidden min-[1680px]:flex items-center gap-2 bg-[#121824] hover:bg-[#151f33] px-2.5 py-1.5 rounded-lg border border-[#1e2638] hover:border-emerald-500/30 transition-all cursor-help shrink-0"
             title={market?.fii_cr != null && market?.dii_cr != null ? `FII: ₹${Number(market.fii_cr).toLocaleString('en-IN')} Cr | DII: ₹${Number(market.dii_cr).toLocaleString('en-IN')} Cr` : 'Institutional Flow'}
           >
             <span className="text-gray-400 font-semibold text-[11px]">FII/DII</span>
@@ -168,22 +168,22 @@ export default function HeaderNavbar({
               type="button"
               onClick={onToggleBrief}
               title="Toggle AI Market Pulse & Macro Brief"
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2 py-1 2xl:px-2.5 2xl:py-1.5 rounded-lg border text-[11px] transition-all cursor-pointer min-w-0 shrink ${
                 isBriefOpen
                   ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-semibold'
                   : 'bg-[#121824] hover:bg-[#151f33] border-[#1e2638] text-gray-300'
               }`}
             >
               <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />
-              <span className="font-semibold">
+              <span className="font-semibold truncate">
                 {formatHorizon(market?.regime_status || market?.regime || marketBrief?.regime_badge || 'Market Pulse')}
               </span>
               {market?.advances != null && market?.declines != null && (market.advances > 0 || market.declines > 0) && (
-                <span className="hidden 2xl:inline font-mono text-[10px] text-gray-400 pl-1 border-l border-[#222d42]">
+                <span className="hidden min-[1620px]:inline font-mono text-[10px] text-gray-400 pl-1 border-l border-[#222d42] shrink-0">
                   <span className="text-emerald-400">{market.advances}↑</span>/<span className="text-red-400">{market.declines}↓</span>
                 </span>
               )}
-              <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isBriefOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform shrink-0 ${isBriefOpen ? 'rotate-180' : ''}`} />
             </button>
           )}
         </div>
@@ -226,19 +226,13 @@ export default function HeaderNavbar({
           {/* Sandbox / Live Mode Switcher */}
           {demat ? (
             <button
-              onClick={() => {
-                if (!currentUser) {
-                  onOpenAuthModal?.();
-                } else {
-                  onOpenConnectBroker?.();
-                }
-              }}
-              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
+              onClick={() => onOpenConnectBroker?.()}
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 isSandbox
                   ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 hover:bg-amber-500/20'
                   : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/20'
               }`}
-              title={isSandbox ? (!currentUser ? 'Guest Mode: Sign in to connect real Demat broker' : 'Click to connect real broker') : 'Live Demat Connected'}
+              title={isSandbox ? 'Sandbox Paper Mode (Virtual Capital) — Click to switch or connect a live SEBI broker' : 'Live Demat Connected — Click to manage'}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>{isSandbox ? 'Sandbox' : `Live (${demat.broker || 'Groww'})`}</span>

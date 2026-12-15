@@ -44,8 +44,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins if _is_prod else ["http://localhost:5173", "http://localhost:8000", "http://127.0.0.1:5173", "http://127.0.0.1:8000"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Guest-ID"],
 )
 
 import uuid
@@ -66,11 +66,13 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
     guest_id = None
 
     if not auth_header:
+        from .services.auth_service import verify_guest_id, sign_guest_id
         candidate = existing_header or existing_cookie
-        if candidate and str(candidate).strip().startswith("GUEST_"):
-            guest_id = str(candidate).strip()
+        verified = verify_guest_id(candidate)
+        if verified:
+            guest_id = verified
         else:
-            guest_id = f"GUEST_{uuid.uuid4().hex[:8].upper()}"
+            guest_id = sign_guest_id()
             needs_new_cookie = True
         request.state.guest_id = guest_id
 
@@ -83,7 +85,8 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
             max_age=1800,
             path="/",
             samesite="lax",
-            httponly=False
+            httponly=True,
+            secure=_is_prod,
         )
 
     return response
@@ -207,10 +210,20 @@ async def websocket_endpoint(websocket: WebSocket):
     except Exception:
         connected_clients.discard(websocket)
 
+class CachedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        resp = await super().get_response(path, scope)
+        if path.startswith("assets/") and resp.status_code == 200:
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path in ("", "index.html") and resp.status_code == 200:
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 # Mount Terminal static build if present (MUST BE AT THE END OF APP ROUTING)
 terminal_dist = os.path.join(os.path.dirname(__file__), "..", "terminal", "dist")
 if os.path.exists(terminal_dist):
-    app.mount("/", StaticFiles(directory=terminal_dist, html=True), name="static")
+    app.mount("/", CachedStaticFiles(directory=terminal_dist, html=True), name="static")
 
 if __name__ == "__main__":
     import uvicorn

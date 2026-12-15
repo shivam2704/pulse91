@@ -230,11 +230,8 @@ class WatchlistService:
                 f"📊 Score: {score}/100"
             )
             try:
-                loop = asyncio.new_event_loop()
-                try:
-                    ok = loop.run_until_complete(whatsapp_alerter.dispatch_telegram(msg, account_id=acc_id))
-                finally:
-                    loop.close()
+                res = whatsapp_alerter.send_telegram(msg, account_id=acc_id)
+                ok = isinstance(res, dict) and bool(res.get("success"))
                 if ok:
                     sent_count += 1
                     if supabase_service.is_active and row.get("id"):

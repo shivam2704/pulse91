@@ -29,23 +29,27 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
     if (!symbol) return;
     initialFitDoneRef.current = false; // Reset fit lock on symbol or timeframe switch
     setCandles([]); // Clear stale candles so initial fit waits for the new symbol/timeframe data
+    const controller = new AbortController();
     let isMounted = true;
     setLoading(true);
 
-    fetch(`/api/v1/scan/candles/${symbol}?timeframe=${timeframe}`)
-      .then((res) => res.json())
+    fetch(`/api/v1/scan/candles/${symbol}?timeframe=${timeframe}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data) => {
         if (isMounted && data.success && data.candles) {
           setCandles(data.candles);
         }
       })
-      .catch((err) => console.warn('Candle fetch error:', err))
+      .catch((err) => {
+        if (err.name !== 'AbortError') console.warn('Candle fetch error:', err);
+      })
       .finally(() => {
         if (isMounted) setLoading(false);
       });
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [symbol, timeframe]);
 

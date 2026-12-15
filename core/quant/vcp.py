@@ -116,7 +116,7 @@ class MinerviniVCPEngine:
         has_vcp = (is_contracting or is_tight) and ltp >= indicators.get("ma50", ltp) * 0.95
 
         pivot_point = round(recent_h * 1.005, 2)
-        dist_to_pivot = round(((pivot_point - ltp) / ltp) * 100, 2)
+        dist_to_pivot = round(((pivot_point - ltp) / ltp) * 100, 2) if ltp and ltp > 0 else 0.0
         vol_dryup_pct = round(max(0.0, (1.0 - vol_ratio) * 100), 1)
 
         if has_vcp:

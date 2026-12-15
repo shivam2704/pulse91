@@ -33,23 +33,24 @@ export default function StockConfluenceCard({
   const [shareholding, setShareholding] = useState(null);
   const [corporateEvents, setCorporateEvents] = useState([]);
 
-  const fetchAiThesis = async (refresh = false) => {
+  const fetchAiThesis = async (refresh = false, isCancelled = () => false) => {
     if (!symbol) return;
     setAiLoading(true);
     setAiError(null);
     try {
       const res = await api.scan.explainStock(symbol, refresh);
-      setAiThesis(res);
+      if (!isCancelled()) setAiThesis(res);
     } catch (err) {
-      setAiError(err?.message || 'Failed to generate AI quant thesis.');
+      if (!isCancelled()) setAiError(err?.message || 'Failed to generate AI quant thesis.');
     } finally {
-      setAiLoading(false);
+      if (!isCancelled()) setAiLoading(false);
     }
   };
 
   useEffect(() => {
     let cancelled = false;
-    fetchAiThesis(false);
+    setAiThesis(null);
+    fetchAiThesis(false, () => cancelled);
     setShareholding(null);
     setCorporateEvents([]);
     if (symbol) {

@@ -49,7 +49,9 @@ export function clearActivity() {
 
 export async function getSession() {
   if (!supabase) return null;
-  if (cachedSession) return cachedSession;
+  if (cachedSession && (!cachedSession.expires_at || (cachedSession.expires_at * 1000 - Date.now()) > 60_000)) {
+    return cachedSession;
+  }
   const { data } = await supabase.auth.getSession();
   cachedSession = data.session;
   return cachedSession;

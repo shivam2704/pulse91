@@ -26,10 +26,16 @@ class IndexScannerEngine:
             clean_key = "NIFTY_50"
 
         index_info = NSE_INDICES[clean_key]
-        symbols = index_info["symbols"]
+        symbols = market_data_engine.get_index_constituents(clean_key)
+
+        def _safe_eval(sym: str):
+            try:
+                return self.confluence.evaluate_stock(sym)
+            except Exception:
+                return None
 
         with ThreadPoolExecutor(max_workers=12) as executor:
-            results = list(executor.map(self.confluence.evaluate_stock, symbols))
+            results = [r for r in executor.map(_safe_eval, symbols) if r is not None]
 
         # Sort descending by Confluence Score
         results.sort(key=lambda x: x["confluence_score"], reverse=True)
@@ -93,8 +99,14 @@ class IndexScannerEngine:
             market_data_engine.get_index_constituents("NIFTY_MIDCAP_100")[:15]
         ))
 
+        def _safe_eval(sym: str):
+            try:
+                return self.confluence.evaluate_stock(sym)
+            except Exception:
+                return None
+
         with ThreadPoolExecutor(max_workers=12) as executor:
-            candidates_eval = list(executor.map(self.confluence.evaluate_stock, universe_symbols))
+            candidates_eval = [r for r in executor.map(_safe_eval, universe_symbols) if r is not None]
 
         all_candidates = [res for res in candidates_eval if res["confluence_score"] >= 65.0]
 
