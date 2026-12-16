@@ -111,7 +111,7 @@ class LLMQuantAnalyst:
             "temperature": 0.2,
             "max_tokens": 350,
         }
-        with httpx.Client(timeout=8.0) as client:
+        with httpx.Client(timeout=5.0) as client:
             resp = client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
@@ -119,13 +119,13 @@ class LLMQuantAnalyst:
             return self._parse_json_response(text)
 
     def _call_gemini(self, api_key: str, prompt: str) -> Optional[Dict[str, str]]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.2, "maxOutputTokens": 350},
         }
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.post(url, json=payload)
+        with httpx.Client(timeout=5.0) as client:
+            resp = client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
             resp.raise_for_status()
             data = resp.json()
             text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -298,10 +298,10 @@ class LLMQuantAnalyst:
         gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
         if gemini_key:
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
                 body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2, "maxOutputTokens": 350}}
-                with httpx.Client(timeout=8.0) as client:
-                    resp = client.post(url, json=body)
+                with httpx.Client(timeout=5.0) as client:
+                    resp = client.post(url, headers={"x-goog-api-key": gemini_key}, json=body)
                     resp.raise_for_status()
                     parsed = _parse_generic(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
                     if parsed:
@@ -377,14 +377,14 @@ class LLMQuantAnalyst:
         if not gemini_key:
             return None, [], None
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
             body = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "tools": [{"google_search": {}}],
                 "generationConfig": {"temperature": 0.1, "maxOutputTokens": 500},
             }
-            with httpx.Client(timeout=12.0) as client:
-                resp = client.post(url, json=body)
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.post(url, headers={"x-goog-api-key": gemini_key}, json=body)
                 resp.raise_for_status()
                 data = resp.json()
 

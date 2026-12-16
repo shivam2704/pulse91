@@ -27,11 +27,18 @@ class AngelAdapter:
         self.auth_token = None
         self.refresh_token = None
         self.feed_token = None
+        self._session_at = 0.0
+        self.session_expired = False
+        self.last_auth_error = None
 
-    def get_client(self):
+    def get_client(self, force_refresh: bool = False):
         if not self.api_key or not self.client_code or not self.pin:
             raise ValueError("Angel One API Key, Client Code, and PIN are required.")
-        
+
+        import time
+        if not force_refresh and self.client is not None and self.auth_token and (time.time() - self._session_at) < 21600:
+            return self.client
+
         try:
             from SmartApi import SmartConnect
             self.client = SmartConnect(api_key=self.api_key)
@@ -50,9 +57,14 @@ class AngelAdapter:
             if data and data.get("status"):
                 self.auth_token = data.get("data", {}).get("jwtToken")
                 self.feed_token = data.get("data", {}).get("feedToken")
+                self._session_at = time.time()
+                self.session_expired = False
+                self.last_auth_error = None
                 return self.client
             else:
                 msg = data.get("message", "SmartAPI session generation failed.") if data else "No response"
+                self.session_expired = True
+                self.last_auth_error = msg
                 raise ConnectionError(f"Angel One Login Failed: {msg}")
         except Exception as e:
             logger.error(f"Failed to authenticate Angel One SmartAPI: {e}")

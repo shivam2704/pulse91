@@ -7,11 +7,15 @@ import asyncio
 import json
 import datetime
 import os
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
@@ -24,6 +28,36 @@ from .services import market_data_engine
 from .brokers import broker_engine, autotrader_engine
 
 _is_prod = os.getenv("ENV", "").lower() == "production"
+_MAX_WS_CLIENTS = 100
+_RATE_BUCKETS: dict[str, deque] = defaultdict(deque)
+_RATE_LIMITED_PREFIXES = (
+    "/api/v1/scan/index",
+    "/api/v1/scan/monday-top15",
+    "/api/v1/scan/explain",
+    "/api/v1/scan/ipos/analyze-open",
+    "/api/v1/demat/connect",
+    "/api/v1/alerts/test",
+)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    from .services.migrations import run_migrations
+    from .services.ipo_service import ipo_tracker_service
+    await asyncio.to_thread(run_migrations)
+    tasks = [
+        asyncio.create_task(asyncio.to_thread(market_data_engine.sync_live_indices)),
+        asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache)),
+        asyncio.create_task(autotrader_background_worker()),
+        asyncio.create_task(watchlist_alert_worker()),
+        asyncio.create_task(market_broadcaster_worker()),
+    ]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+
 
 app = FastAPI(
     title="Pulse91 Dalal Street Quant Terminal",
@@ -32,6 +66,7 @@ app = FastAPI(
     docs_url=None if _is_prod else "/docs",
     redoc_url=None if _is_prod else "/redoc",
     openapi_url=None if _is_prod else "/openapi.json",
+    lifespan=lifespan,
 )
 
 # Bandwidth Saver: Automatically compress all JSON payloads > 500 bytes by ~80%
@@ -58,6 +93,17 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
     If no cookie or header is present (e.g., user deleted cookies), generates a brand
     new guest ID and automatically attaches Set-Cookie to the HTTP response.
     """
+    path = request.url.path
+    if any(path.startswith(p) for p in _RATE_LIMITED_PREFIXES):
+        client_ip = (request.client.host if request.client else "unknown")
+        now_ts = time.time()
+        bucket = _RATE_BUCKETS[f"{client_ip}:{path}"]
+        while bucket and (now_ts - bucket[0]) > 60.0:
+            bucket.popleft()
+        if len(bucket) >= 30:
+            return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Please wait a moment."})
+        bucket.append(now_ts)
+
     existing_cookie = request.cookies.get("pulse91_guest_id")
     existing_header = request.headers.get("X-Guest-ID")
     auth_header = request.headers.get("Authorization")
@@ -161,50 +207,81 @@ async def watchlist_alert_worker():
         await asyncio.sleep(300.0)
 
 
-@app.on_event("startup")
-async def startup_event():
-    from .services.migrations import run_migrations
-    from .services.ipo_service import ipo_tracker_service
-    await asyncio.to_thread(run_migrations)
-    asyncio.create_task(asyncio.to_thread(market_data_engine.sync_live_indices))
-    asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache))
-    asyncio.create_task(autotrader_background_worker())
-    asyncio.create_task(watchlist_alert_worker())
+_latest_ws_payload_text: str | None = None
+
+
+def _build_ws_market_payload(regime: dict) -> dict:
+    return {
+        "nifty_50": regime["nifty_ltp"],
+        "nifty_change_pct": regime["nifty_change_pct"],
+        "sensex_ltp": regime.get("sensex_ltp"),
+        "sensex_change_pct": regime.get("sensex_change_pct"),
+        "india_vix": regime.get("india_vix"),
+        "india_vix_change_pct": regime.get("india_vix_change_pct"),
+        "regime": regime["regime_status"],
+        "fii_dii_cr": regime["fii_dii_net_flow_cr"],
+        "fii_cr": regime.get("fii_cr"),
+        "dii_cr": regime.get("dii_cr"),
+        "fii_dii_date": regime.get("fii_dii_date"),
+        "is_market_open": regime.get("is_market_open", False),
+        "session_status": regime.get("session_status", "MARKET CLOSED"),
+    }
+
+
+async def market_broadcaster_worker():
+    """Single shared market regime broadcaster fanning out to all connected /ws clients."""
+    global _latest_ws_payload_text
+    last_market_json = None
+    while True:
+        sleep_secs = 60.0
+        try:
+            if connected_clients:
+                regime = await asyncio.to_thread(market_data_engine.get_market_regime)
+                sleep_secs = 15.0 if regime.get("is_market_open") else 60.0
+                market_payload = _build_ws_market_payload(regime)
+                market_json = json.dumps(market_payload, sort_keys=True)
+                if market_json != last_market_json or _latest_ws_payload_text is None:
+                    last_market_json = market_json
+                    _latest_ws_payload_text = json.dumps({
+                        "type": "TICK_UPDATE",
+                        "timestamp": datetime.datetime.now().strftime("%H:%M:%S IST"),
+                        "market": market_payload,
+                    })
+                    stale = []
+                    for ws in list(connected_clients):
+                        try:
+                            await ws.send_text(_latest_ws_payload_text)
+                        except Exception:
+                            stale.append(ws)
+                    for ws in stale:
+                        connected_clients.discard(ws)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        await asyncio.sleep(sleep_secs)
+
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    if len(connected_clients) >= _MAX_WS_CLIENTS:
+        await websocket.close(code=1013)
+        return
     await websocket.accept()
     connected_clients.add(websocket)
     try:
-        last_market_json = None
-        while True:
-            # Broadcast live market regime state (15s when open, 60s when closed; skip identical payloads)
+        if _latest_ws_payload_text:
+            await websocket.send_text(_latest_ws_payload_text)
+        else:
             regime = await asyncio.to_thread(market_data_engine.get_market_regime)
-            market_payload = {
-                "nifty_50": regime["nifty_ltp"],
-                "nifty_change_pct": regime["nifty_change_pct"],
-                "sensex_ltp": regime.get("sensex_ltp"),
-                "sensex_change_pct": regime.get("sensex_change_pct"),
-                "india_vix": regime.get("india_vix"),
-                "india_vix_change_pct": regime.get("india_vix_change_pct"),
-                "regime": regime["regime_status"],
-                "fii_dii_cr": regime["fii_dii_net_flow_cr"],
-                "fii_cr": regime.get("fii_cr"),
-                "dii_cr": regime.get("dii_cr"),
-                "fii_dii_date": regime.get("fii_dii_date"),
-                "is_market_open": regime.get("is_market_open", False),
-                "session_status": regime.get("session_status", "MARKET CLOSED")
-            }
-            market_json = json.dumps(market_payload, sort_keys=True)
-            if market_json != last_market_json:
-                last_market_json = market_json
-                payload = {
-                    "type": "TICK_UPDATE",
-                    "timestamp": datetime.datetime.now().strftime("%H:%M:%S IST"),
-                    "market": market_payload
-                }
-                await websocket.send_text(json.dumps(payload))
-            await asyncio.sleep(15.0 if regime.get("is_market_open") else 60.0)
+            initial_text = json.dumps({
+                "type": "TICK_UPDATE",
+                "timestamp": datetime.datetime.now().strftime("%H:%M:%S IST"),
+                "market": _build_ws_market_payload(regime),
+            })
+            await websocket.send_text(initial_text)
+        while True:
+            await websocket.receive_text()
     except WebSocketDisconnect:
         connected_clients.discard(websocket)
     except Exception:

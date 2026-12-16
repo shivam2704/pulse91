@@ -96,14 +96,10 @@ class GrowwTradeApiAdapter:
                     "isin": h.get("isin", ""),
                     "exchanges": h.get("tradable_exchanges", ["NSE"])
                 })
-            if cleaned:
-                self.last_known_holdings = cleaned
-                self.session_expired = False
-                self.last_auth_error = None
-                return cleaned
+            self.last_known_holdings = cleaned
             self.session_expired = False
             self.last_auth_error = None
-            return self.last_known_holdings
+            return cleaned
         except Exception as e:
             err_l = str(e).lower()
             if any(k in err_l for k in ("401", "403", "expired", "unauthorized", "token")):

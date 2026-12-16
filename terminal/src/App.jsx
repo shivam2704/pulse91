@@ -284,8 +284,7 @@ export default function App() {
 
   // Sync WhatsApp config on mount
   useEffect(() => {
-    fetch('/api/v1/alerts/config')
-      .then((res) => res.json())
+    api.alerts.getConfig()
       .then((data) => {
         if (data.success && data.phone_number) {
           setWhatsAppPhone(data.phone_number);
@@ -656,8 +655,8 @@ export default function App() {
 
   const handleDisconnectBroker = async () => {
     try {
-      const res = await fetch('/api/v1/demat/disconnect', { method: 'POST' });
-      if (res.ok) {
+      const res = await api.demat.disconnectBroker();
+      if (res?.success !== false) {
         fetchDemat();
       }
     } catch (e) {}
@@ -781,11 +780,7 @@ export default function App() {
 
   const handleSendWhatsApp = async (symbol, phone) => {
     try {
-      await fetch('/api/v1/alerts/whatsapp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, phone_number: phone })
-      });
+      await api.alerts.sendWhatsApp(symbol, phone);
       setIsWhatsAppModalOpen(false);
     } catch (e) {}
   };

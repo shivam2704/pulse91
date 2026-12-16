@@ -94,9 +94,23 @@ class BrokerEngine:
                     if sb_orders is not None:
                         sess["orders"] = sb_orders
 
-                    # Restore encrypted live broker connection across server restarts
+                    # Restore encrypted live broker connection across server restarts (prefer broker_vault, fallback to settings)
                     if not acc_id.startswith("GUEST_"):
-                        enc = self.supabase.get_setting(f"broker_link:{acc_id}")
+                        enc = None
+                        try:
+                            vr = (
+                                self.supabase.client.table("broker_vault")
+                                .select("encrypted_credentials")
+                                .eq("account_id", acc_id)
+                                .limit(1)
+                                .execute()
+                            )
+                            if vr.data:
+                                enc = vr.data[0].get("encrypted_credentials")
+                        except Exception:
+                            enc = None
+                        if not enc:
+                            enc = self.supabase.get_setting(f"broker_link:{acc_id}")
                         if enc:
                             creds = decrypt_broker_credentials(enc)
                             if creds and self._hydrate_broker_adapter(acc_id, creds):
@@ -152,6 +166,16 @@ class BrokerEngine:
         if self.supabase and self.supabase.is_active:
             try:
                 token = encrypt_broker_credentials(creds)
+                try:
+                    self.supabase.client.table("broker_vault").upsert({
+                        "account_id": account_id,
+                        "broker": creds.get("broker", "GROWW"),
+                        "encrypted_credentials": token,
+                        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    }, on_conflict="account_id").execute()
+                    return
+                except Exception:
+                    pass
                 self.supabase.set_setting(f"broker_link:{account_id}", token)
             except Exception as e:
                 import logging
@@ -165,6 +189,10 @@ class BrokerEngine:
             return
         if self.supabase and self.supabase.is_active:
             try:
+                try:
+                    self.supabase.client.table("broker_vault").delete().eq("account_id", account_id).execute()
+                except Exception:
+                    pass
                 self.supabase.set_setting(f"broker_link:{account_id}", "")
             except Exception:
                 pass
@@ -366,19 +394,38 @@ class BrokerEngine:
             "broker_auth_error": broker_auth_error
         }
 
-    def _get_live_cash(self, account_id: str, broker_name: str, fallback: float) -> float:
+    def _get_live_cash(self, account_id: str, broker_name: str, fallback: float, raise_on_error: bool = False) -> float:
         b_name = (broker_name or "").lower()
         try:
             if "groww" in b_name:
-                return float(self.get_adapter(account_id, "groww").fetch_live_margins().get("available_cash", fallback))
+                adapter = self.get_adapter(account_id, "groww")
+                res = adapter.fetch_live_margins()
+                if adapter.session_expired:
+                    raise ValueError(adapter.last_auth_error or "Groww session expired.")
+                return float(res.get("available_cash", fallback))
             if "dhan" in b_name:
-                return float(self.get_adapter(account_id, "dhan").get_funds().get("available_cash", fallback))
+                adapter = self.get_adapter(account_id, "dhan")
+                res = adapter.get_funds()
+                if getattr(adapter, "session_expired", False):
+                    raise ValueError(getattr(adapter, "last_auth_error", None) or "Dhan session expired.")
+                return float(res.get("available_cash", fallback))
             if "zerodha" in b_name or "kite" in b_name:
-                return float(self.get_adapter(account_id, "zerodha").get_funds().get("available_cash", fallback))
+                adapter = self.get_adapter(account_id, "zerodha")
+                res = adapter.get_funds()
+                if getattr(adapter, "session_expired", False):
+                    raise ValueError(getattr(adapter, "last_auth_error", None) or "Zerodha session expired.")
+                return float(res.get("available_cash", fallback))
             if "angel" in b_name:
-                return float(self.get_adapter(account_id, "angel").get_funds().get("available_cash", fallback))
-        except Exception:
-            pass
+                adapter = self.get_adapter(account_id, "angel")
+                res = adapter.get_funds()
+                if getattr(adapter, "session_expired", False):
+                    raise ValueError(getattr(adapter, "last_auth_error", None) or "Angel One session expired.")
+                return float(res.get("available_cash", fallback))
+        except Exception as e:
+            if raise_on_error:
+                raise ValueError(f"Live broker margin verification failed: {e}") from e
+        if raise_on_error:
+            raise ValueError("Unable to verify live broker margin balance.")
         return fallback
 
     def place_order(self, order_data: Dict[str, Any], account_id: Optional[str] = None) -> Dict[str, Any]:
@@ -403,7 +450,7 @@ class BrokerEngine:
 
         available_cash = sess["available_cash"]
         if sess["active_mode"] == "LIVE_DEMAT":
-            available_cash = self._get_live_cash(sess["account_id"], sess["broker_name"], available_cash)
+            available_cash = self._get_live_cash(sess["account_id"], sess["broker_name"], available_cash, raise_on_error=True)
 
         if side == "BUY" and required_capital > available_cash:
             raise ValueError(f"Insufficient funds: Required ₹{required_capital}, Available ₹{available_cash:.2f}")
