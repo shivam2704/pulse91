@@ -52,7 +52,7 @@ class IndexScannerEngine:
             try:
                 from ..services.supabase_service import supabase_service
                 if supabase_service.is_active:
-                    db_hit = supabase_service.get_setting(f"index_scan_cache:{clean_key}")
+                    db_hit = supabase_service.get_market_cache(f"index_scan_cache:{clean_key}")
                     if (
                         isinstance(db_hit, dict)
                         and (now_ts - float(db_hit.get("scanned_ts") or 0)) < ttl_secs
@@ -109,7 +109,7 @@ class IndexScannerEngine:
         try:
             from ..services.supabase_service import supabase_service
             if supabase_service.is_active:
-                supabase_service.set_setting(f"index_scan_cache:{clean_key}", full_payload)
+                supabase_service.set_market_cache(f"index_scan_cache:{clean_key}", full_payload)
         except Exception:
             pass
 
@@ -131,7 +131,7 @@ class IndexScannerEngine:
         if not force_refresh:
             try:
                 from ..services.supabase_service import supabase_service
-                db_cached = supabase_service.get_setting("monday_weekly_cache")
+                db_cached = supabase_service.get_market_cache("monday_weekly_cache")
                 if isinstance(db_cached, dict) and db_cached.get("week_monday") == week_monday and db_cached.get("picks"):
                     self._cached_monday_picks = db_cached
                     return db_cached
@@ -189,7 +189,7 @@ class IndexScannerEngine:
         try:
             from ..services.supabase_service import supabase_service
             if supabase_service.is_active:
-                supabase_service.set_setting("monday_weekly_cache", response)
+                supabase_service.set_market_cache("monday_weekly_cache", response)
         except Exception:
             pass
         try:

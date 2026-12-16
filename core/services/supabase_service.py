@@ -279,6 +279,66 @@ class SupabaseService:
             logger.error(f"Supabase set_setting error: {e}")
             raise RuntimeError(f"Supabase set_setting failed: {e}") from e
 
+    # --- Dedicated Global Market Cache (`market_cache` table, with settings fallback) ---
+
+    def get_market_cache(self, cache_key: str, default: Any = None) -> Any:
+        if not self.is_active:
+            return default
+        try:
+            res = self.client.table("market_cache").select("payload").eq("cache_key", cache_key).limit(1).execute()
+            if res.data:
+                return res.data[0].get("payload")
+        except Exception:
+            pass
+        return self.get_setting(cache_key, default=default)
+
+    def set_market_cache(self, cache_key: str, payload: Any) -> bool:
+        if not self.is_active:
+            return False
+        now_iso = datetime.now().isoformat()
+        try:
+            self.client.table("market_cache").upsert(
+                {"cache_key": cache_key, "payload": payload, "updated_at": now_iso},
+                on_conflict="cache_key",
+            ).execute()
+            return True
+        except Exception:
+            try:
+                return self.set_setting(cache_key, payload)
+            except Exception:
+                return False
+
+    # --- Dedicated Per-User Preferences (`user_preferences` table, with settings fallback) ---
+
+    def get_user_preference(self, account_id: str, field: str, default: Any = None) -> Any:
+        if not self.is_active or not account_id or field not in ("autotrader", "telegram", "whatsapp"):
+            return default
+        try:
+            res = self.client.table("user_preferences").select(field).eq("account_id", account_id).limit(1).execute()
+            if res.data and res.data[0].get(field) is not None:
+                return res.data[0].get(field)
+        except Exception:
+            pass
+        fallback_key = f"{field}_config:{account_id}" if field != "telegram" else f"telegram_link:{account_id}"
+        return self.get_setting(fallback_key, default=default)
+
+    def set_user_preference(self, account_id: str, field: str, value: Any) -> bool:
+        if not self.is_active or not account_id or field not in ("autotrader", "telegram", "whatsapp"):
+            return False
+        now_iso = datetime.now().isoformat()
+        try:
+            self.client.table("user_preferences").upsert(
+                {"account_id": account_id, field: value, "updated_at": now_iso},
+                on_conflict="account_id",
+            ).execute()
+            return True
+        except Exception:
+            fallback_key = f"{field}_config:{account_id}" if field != "telegram" else f"telegram_link:{account_id}"
+            try:
+                return self.set_setting(fallback_key, value)
+            except Exception:
+                return False
+
 # Global Singleton Instance
 supabase_service = SupabaseService()
 

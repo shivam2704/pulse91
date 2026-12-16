@@ -137,7 +137,7 @@ class MarketDataEngine:
         """Restores last verified NSE index constituent lists from Supabase backup."""
         try:
             from .supabase_service import supabase_service
-            backup = supabase_service.get_setting("nse_indices_backup")
+            backup = supabase_service.get_market_cache("nse_indices_backup")
             if isinstance(backup, dict):
                 for key, syms in backup.items():
                     if key in self.indices and isinstance(syms, list) and syms:
@@ -382,7 +382,7 @@ class MarketDataEngine:
             try:
                 from .supabase_service import supabase_service
                 if supabase_service.is_active:
-                    supabase_service.set_setting(
+                    supabase_service.set_market_cache(
                         "nse_indices_backup",
                         {k: v["symbols"] for k, v in self.indices.items()},
                     )

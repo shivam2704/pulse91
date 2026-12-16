@@ -47,7 +47,7 @@ class AutoTraderEngine:
             }
             if self.supabase and self.supabase.is_active:
                 try:
-                    saved = self.supabase.get_setting(f"autotrader_config:{account_id}")
+                    saved = self.supabase.get_user_preference(account_id, "autotrader")
                     if isinstance(saved, dict):
                         cfg.update({
                             "is_active": bool(saved.get("is_active", False)),
@@ -64,7 +64,7 @@ class AutoTraderEngine:
         cfg = self._get_config(account_id)
         if self.supabase and self.supabase.is_active:
             try:
-                self.supabase.set_setting(f"autotrader_config:{account_id}", cfg)
+                self.supabase.set_user_preference(account_id, "autotrader", cfg)
             except Exception:
                 pass
 

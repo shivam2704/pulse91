@@ -48,7 +48,7 @@ class AlertService:
             cfg: Dict[str, Optional[str]] = {"phone": None, "webhook": None}
             try:
                 from .supabase_service import supabase_service
-                raw = supabase_service.get_setting(f"whatsapp_config:{account_id}")
+                raw = supabase_service.get_user_preference(account_id, "whatsapp")
                 if isinstance(raw, dict):
                     cfg["phone"] = raw.get("phone")
                     cfg["webhook"] = raw.get("webhook")
@@ -70,7 +70,7 @@ class AlertService:
                 cfg["webhook"] = safe_webhook
             try:
                 from .supabase_service import supabase_service
-                supabase_service.set_setting(f"whatsapp_config:{account_id}", cfg)
+                supabase_service.set_user_preference(account_id, "whatsapp", cfg)
             except Exception:
                 pass
         else:
@@ -92,9 +92,9 @@ class AlertService:
                 return self._telegram_links[account_id]
             try:
                 from .supabase_service import supabase_service
-                raw = supabase_service.get_setting(f"telegram_link:{account_id}")
+                raw = supabase_service.get_user_preference(account_id, "telegram")
                 if raw:
-                    parsed = json.loads(raw)
+                    parsed = json.loads(raw) if isinstance(raw, str) else raw
                     if isinstance(parsed, dict) and parsed.get("chat_id"):
                         self._telegram_links[account_id] = parsed
                         return parsed
@@ -110,7 +110,7 @@ class AlertService:
         self._telegram_links[account_id] = info
         try:
             from .supabase_service import supabase_service
-            supabase_service.set_setting(f"telegram_link:{account_id}", json.dumps(info))
+            supabase_service.set_user_preference(account_id, "telegram", info)
         except Exception:
             pass
 
@@ -118,7 +118,7 @@ class AlertService:
         self._telegram_links.pop(account_id, None)
         try:
             from .supabase_service import supabase_service
-            supabase_service.set_setting(f"telegram_link:{account_id}", "")
+            supabase_service.set_user_preference(account_id, "telegram", None)
         except Exception:
             pass
 
