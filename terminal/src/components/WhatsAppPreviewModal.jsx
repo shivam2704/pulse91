@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, MessageSquare, Copy, Check, Send } from 'lucide-react';
+import { X, MessageSquare, Copy, Check, Send, Loader2 } from 'lucide-react';
 
 export default function WhatsAppPreviewModal({
   isOpen,
@@ -108,7 +108,7 @@ export default function WhatsAppPreviewModal({
             disabled={sending || !phone.trim()}
             className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Send className="w-3.5 h-3.5" />
+            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             <span>
               {sentSuccess ? '✓ Alert Queued for WhatsApp Dispatch' : sending ? 'Dispatching...' : phone.trim() ? 'Dispatch Live WhatsApp Alert' : 'Enter Number Above to Dispatch Alert'}
             </span>

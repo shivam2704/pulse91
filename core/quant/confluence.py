@@ -89,10 +89,15 @@ class ConfluenceEngine:
         pct_from_high = round(((high_52w - ltp) / max(1.0, high_52w)) * 100, 1)
         pct_above_low = round(((ltp - low_52w) / max(1.0, low_52w)) * 100, 1)
 
-        # Institutional Up/Down Volume Ratio (Past 20 Sessions)
+        # Institutional Up/Down Volume Ratio & 20D VWAP (Past 20 Sessions)
         up_vol = sum(vols[i] for i in range(max(1, len(closes) - 20), len(closes)) if closes[i] >= closes[i - 1])
         down_vol = sum(vols[i] for i in range(max(1, len(closes) - 20), len(closes)) if closes[i] < closes[i - 1])
         up_down_vol_ratio = round(up_vol / max(1.0, down_vol), 2)
+
+        recent_candles = candles[-20:] if len(candles) >= 20 else candles
+        total_pv = sum(((c["high"] + c["low"] + c["close"]) / 3.0) * c["volume"] for c in recent_candles if c.get("volume", 0) > 0)
+        total_v = sum(c["volume"] for c in recent_candles if c.get("volume", 0) > 0)
+        vwap_20 = round(total_pv / total_v, 2) if total_v > 0 else round(ltp, 2)
 
         # Multi-month returns for dynamic Relative Strength vs NIFTY 50
         # For newly listed IPOs (< 63 bars), measure return since listing day
@@ -118,6 +123,7 @@ class ConfluenceEngine:
             "pct_from_52w_high": pct_from_high,
             "pct_above_52w_low": pct_above_low,
             "up_down_vol_ratio": up_down_vol_ratio,
+            "vwap_20": vwap_20,
             "ret_63d": ret_63d,
             "ret_126d": ret_126d,
             "day_change_pct": day_change_pct,
@@ -171,7 +177,9 @@ class ConfluenceEngine:
         target_1_pct = round(((target_1 - safe_ltp) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
 
         # Institutional Quant Verdict & SEPA/CANSLIM Risk Gates
-        weak_fundamentals = p5_score < 4.5  # < 30% of 15-pt fundamental pillar
+        # Only penalize fundamentals when live data was actually fetched and confirmed weak
+        fundamentals_available = not bool(p5_details.get("fundamentals_unavailable"))
+        weak_fundamentals = fundamentals_available and (p5_score < 4.5)  # < 30% of 15-pt fundamental pillar
         wide_stop_loss = sl_percent > 10.0  # Exceeds Minervini 10% hard SL ceiling
 
         if raw_score >= 80.0 and not weak_fundamentals and not wide_stop_loss:
@@ -194,6 +202,16 @@ class ConfluenceEngine:
             verdict = "AVOID / BEARISH"
             action_badge = "CONFLUENCE_LOW"
             conviction_rate = "Weak / High Risk"
+
+        # Divergence Flag when price/momentum conflicts with fundamentals, regime, or SL risk
+        divergence_reasons = []
+        if (p3_score >= 18.0 or p2_score >= 14.0) and weak_fundamentals:
+            divergence_reasons.append("Weak Fundamentals")
+        if (p3_score >= 18.0 or p2_score >= 14.0) and not regime.get("is_market_bullish", True):
+            divergence_reasons.append("Bearish Nifty Regime")
+        if (p3_score >= 18.0 or p2_score >= 14.0) and wide_stop_loss:
+            divergence_reasons.append(f"Wide Stop-Loss ({sl_percent:.1f}%)")
+        divergence_warning = f"Momentum Bullish vs. {' & '.join(divergence_reasons)}" if divergence_reasons else None
 
         holding_duration, horizon_name = self._determine_holding_duration(total_score, p3_details, p5_details)
         target_2 = round(safe_ltp + (sl_distance * 3.2), 2)
@@ -223,6 +241,7 @@ class ConfluenceEngine:
             "day_change_pct": indicators.get("day_change_pct", 0.0),
             "confluence_score": total_score,
             "raw_confluence_score": raw_score,
+            "divergence_warning": divergence_warning,
             "verdict": verdict,
             "action_badge": action_badge,
             "conviction_rate": conviction_rate,
@@ -311,15 +330,27 @@ class ConfluenceEngine:
             "Energy & Conglomerate": 0.85
         }
         beta = sector_betas.get(sector, 0.80)
-        if beta >= 1.10:
-            score += 6.0
-            details["regime_alignment"] = f"HIGH BETA EXPANSION ({sector} outperforming benchmark)"
-        elif beta >= 0.90:
-            score += 4.0
-            details["regime_alignment"] = f"INLINE WITH BENCHMARK ({sector})"
+        is_bullish = regime.get("is_market_bullish", True)
+        if is_bullish:
+            if beta >= 1.10:
+                score += 6.0
+                details["regime_alignment"] = f"HIGH BETA EXPANSION ({sector} outperforming benchmark)"
+            elif beta >= 0.90:
+                score += 4.0
+                details["regime_alignment"] = f"INLINE WITH BENCHMARK ({sector})"
+            else:
+                score += 1.5
+                details["regime_alignment"] = f"DEFENSIVE / LAGGING DRAG ({sector} underperforming Nifty)"
         else:
-            score += 1.5
-            details["regime_alignment"] = f"DEFENSIVE / LAGGING DRAG ({sector} underperforming Nifty)"
+            if beta < 0.90:
+                score += 5.0
+                details["regime_alignment"] = f"DEFENSIVE SHIELD ({sector} cushions correction)"
+            elif beta < 1.10:
+                score += 3.0
+                details["regime_alignment"] = f"INLINE WITH BENCHMARK ({sector} in correction)"
+            else:
+                score += 1.0
+                details["regime_alignment"] = f"HIGH BETA DRAWDOWN RISK ({sector} vulnerable below 50-EMA)"
 
         # 3. Official FII/DII Net Flow & ADX (6 pts)
         adx = regime.get("adx_14")
@@ -486,17 +517,21 @@ class ConfluenceEngine:
             score += 2.0
             details["delivery_percentage"] = f"{ratio}x Up/Down Vol (Net Selling Pressure)"
 
-        # Derivatives / Options Flow Buffer (8 pts)
-        rsi = indicators["rsi"]
-        if rsi >= 55.0 and ratio >= 1.0:
+        # 20D VWAP & Volume Surge Conviction (8 pts) — real exchange volume/price flow, no synthetic PCR
+        vwap_20 = indicators.get("vwap_20", ltp)
+        vol_surge = indicators.get("vol_surge", 1.0)
+        if ltp >= vwap_20 and vol_surge >= 1.2:
             score += 8.0
-            details["option_pcr"] = "1.24 (BULLISH PUT WRITING / INSTITUTIONAL FLOOR)"
-        elif rsi >= 45.0:
-            score += 5.0
-            details["option_pcr"] = "1.02 (Balanced Derivatives Churn)"
+            details["vwap_flow"] = f"Above 20D VWAP ₹{vwap_20} ({vol_surge:.2f}x Vol Accumulation)"
+        elif ltp >= vwap_20:
+            score += 5.5
+            details["vwap_flow"] = f"Above 20D VWAP ₹{vwap_20} (Positive VWAP Support)"
+        elif vol_surge >= 1.0:
+            score += 3.5
+            details["vwap_flow"] = f"Below 20D VWAP ₹{vwap_20} (High-Volume Churn)"
         else:
-            score += 2.0
-            details["option_pcr"] = "0.74 (Call Writing Resistance Overhead)"
+            score += 1.5
+            details["vwap_flow"] = f"Below 20D VWAP ₹{vwap_20} (Weak Distribution)"
 
         return round(min(20.0, score), 1), details
 
@@ -508,8 +543,20 @@ class ConfluenceEngine:
         score = 0.0
         details = {}
 
-        # 1. Profit After Tax Growth (6 pts)
         pat = profile.get("pat_growth_yoy")
+        roce = profile.get("roce_pct")
+        debt_eq = profile.get("debt_to_equity")
+
+        # When live fundamentals could not be fetched at all, use a neutral baseline
+        # instead of mislabeling N/A as critically weak fundamentals.
+        if pat is None and roce is None:
+            details["pat_growth_yoy"] = "N/A (Live PAT unavailable)"
+            details["roce_buffer"] = "N/A (Live ROCE unavailable)"
+            details["earnings_cushion"] = "NEUTRAL (Live Fundamentals Unavailable)"
+            details["fundamentals_unavailable"] = True
+            return 7.5, details
+
+        # 1. Profit After Tax Growth (6 pts)
         if pat is None:
             details["pat_growth_yoy"] = "N/A (Live PAT unavailable)"
         elif pat >= 20.0:
@@ -526,8 +573,6 @@ class ConfluenceEngine:
             details["pat_growth_yoy"] = f"{pat:.1f}% (Negative PAT Growth)"
 
         # 2. ROCE / ROE > 15% & Debt/Equity < 1.0 (5 pts)
-        roce = profile.get("roce_pct")
-        debt_eq = profile.get("debt_to_equity")
         if roce is None:
             details["roce_buffer"] = "N/A (Live ROCE unavailable)"
         elif roce >= 20.0 and (debt_eq is None or debt_eq < 0.6):

@@ -96,7 +96,7 @@ export default function RecentIposPanel({
     }
   };
 
-  const activeBusy = ipoSubTab === 'LISTED' ? isLoading : isLoadingLive;
+  const activeBusy = (ipoSubTab === 'LISTED' || ipoSubTab === 'RECENT_7D') ? isLoading : isLoadingLive;
 
   return (
     <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-4 sm:p-5 shadow-xl">
@@ -147,7 +147,7 @@ export default function RecentIposPanel({
               className="p91-interactive flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 cursor-pointer disabled:cursor-wait whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${activeBusy ? 'animate-spin text-emerald-400' : ''}`} />
-              <span>Re-run Scan</span>
+              <span>{activeBusy ? 'Scanning...' : 'Re-run Scan'}</span>
             </button>
           </div>
         </div>

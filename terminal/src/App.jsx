@@ -25,7 +25,7 @@ import {
 } from './services/supabaseAuth';
 import { api } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
-import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star, Sun, Moon, Command as CommandIcon } from 'lucide-react';
+import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star, Sun, Moon, Command as CommandIcon, Loader2, X, AlertCircle } from 'lucide-react';
 
 function getNextNseOpenLabel() {
   try {
@@ -115,6 +115,9 @@ export default function App() {
   const [isWhatsAppConfigOpen, setIsWhatsAppConfigOpen] = useState(false);
   const [whatsAppPhone, setWhatsAppPhone] = useState(localStorage.getItem('pulse91_whatsapp_phone') || '');
   const [isDeepDiveModalOpen, setIsDeepDiveModalOpen] = useState(false);
+  const [isLoadingStock, setIsLoadingStock] = useState(false);
+  const [loadingStockSymbol, setLoadingStockSymbol] = useState(null);
+  const [stockLoadError, setStockLoadError] = useState(null);
   const [orderToast, setOrderToast] = useState(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
@@ -201,13 +204,24 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalCmdK);
   }, []);
 
+  const closeDeepDiveModal = () => {
+    if (stockAbortRef.current) {
+      stockAbortRef.current.abort();
+      stockAbortRef.current = null;
+    }
+    setIsDeepDiveModalOpen(false);
+    setSelectedStock(null);
+    setIsLoadingStock(false);
+    setLoadingStockSymbol(null);
+    setStockLoadError(null);
+  };
+
   // Close Stock Deep-Dive / Graph modal on Escape
   useEffect(() => {
     if (!isDeepDiveModalOpen) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && !isOrderModalOpen && !isWhatsAppModalOpen) {
-        setIsDeepDiveModalOpen(false);
-        setSelectedStock(null);
+        closeDeepDiveModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -223,7 +237,7 @@ export default function App() {
       isOrderModalOpen ||
       isWhatsAppModalOpen ||
       isWhatsAppConfigOpen ||
-      (isDeepDiveModalOpen && selectedStock) ||
+      isDeepDiveModalOpen ||
       isAuthModalOpen ||
       isCommandOpen
     );
@@ -493,26 +507,46 @@ export default function App() {
   const indexAbortRef = useRef(null);
 
   const fetchStockEvaluation = async (symbol, openModal = true) => {
+    const cleanSym = String(symbol || '').trim().toUpperCase();
+    if (!cleanSym) return;
     if (stockAbortRef.current) stockAbortRef.current.abort();
     const controller = new AbortController();
     stockAbortRef.current = controller;
+    setSearchError(null);
+    setStockLoadError(null);
+    setLoadingStockSymbol(cleanSym);
+    setIsLoadingStock(true);
+    if (openModal) {
+      setIsDeepDiveModalOpen(true);
+    }
     try {
-      setSearchError(null);
-      const res = await fetch(`/api/v1/scan/stock/${symbol}`, { signal: controller.signal });
+      const res = await fetch(`/api/v1/scan/stock/${encodeURIComponent(cleanSym)}`, { signal: controller.signal });
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
           setSelectedStock(json.data);
-          if (openModal) setIsDeepDiveModalOpen(true);
+          setStockLoadError(null);
+        } else {
+          const msg = `No analysis data returned for '${cleanSym}'.`;
+          setStockLoadError(msg);
+          if (!openModal) setSearchError(msg);
         }
       } else {
         const errJson = await res.json().catch(() => ({}));
-        setSearchError(errJson.detail || `Ticker '${symbol}' not recognized on NSE.`);
+        const msg = errJson.detail || `Ticker '${cleanSym}' not recognized on NSE.`;
+        setStockLoadError(msg);
+        setSearchError(msg);
         setTimeout(() => setSearchError(null), 5000);
       }
     } catch (e) {
       if (e.name !== 'AbortError') {
+        const msg = e.message || `Failed to load analysis for '${cleanSym}'.`;
+        setStockLoadError(msg);
         console.warn('Stock eval error:', e.message);
+      }
+    } finally {
+      if (stockAbortRef.current === controller) {
+        setIsLoadingStock(false);
       }
     }
   };
@@ -635,17 +669,32 @@ export default function App() {
 
     // Resolve company names (e.g. "Ather Energy" -> "ATHERENERG") or direct tickers
     if (query.includes(' ')) {
-      fetch(`/api/v1/scan/search?q=${encodeURIComponent(query)}`)
+      if (stockAbortRef.current) stockAbortRef.current.abort();
+      const controller = new AbortController();
+      stockAbortRef.current = controller;
+      setSearchError(null);
+      setStockLoadError(null);
+      setLoadingStockSymbol(query);
+      setIsLoadingStock(true);
+      setIsDeepDiveModalOpen(true);
+      fetch(`/api/v1/scan/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
         .then((r) => r.json())
         .then((data) => {
           const topSym = data?.stocks?.[0]?.symbol;
           if (topSym) {
             fetchStockEvaluation(topSym, true);
           } else {
-            setSearchError(`No NSE stock found matching "${searchQuery.trim()}".`);
+            const msg = `No NSE stock found matching "${searchQuery.trim()}".`;
+            setStockLoadError(msg);
+            setSearchError(msg);
+            setIsLoadingStock(false);
           }
         })
-        .catch(() => fetchStockEvaluation(query, true));
+        .catch((err) => {
+          if (err.name !== 'AbortError') {
+            fetchStockEvaluation(query, true);
+          }
+        });
       return;
     }
 
@@ -1240,55 +1289,189 @@ export default function App() {
         )}
       </main>
 
-      {/* Stock Deep-Dive Modal Drawer (Opens on click, closes on Esc or backdrop click) */}
-      {isDeepDiveModalOpen && selectedStock && (
+      {/* Stock Deep-Dive Modal Drawer (Opens immediately with loader on click, closes on Esc or backdrop click) */}
+      {isDeepDiveModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto overscroll-contain"
-          onClick={() => {
-            setIsDeepDiveModalOpen(false);
-            setSelectedStock(null);
-          }}
+          onClick={closeDeepDiveModal}
         >
           <div
             className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <Suspense fallback={<div className="py-16 text-center text-xs text-gray-400 font-mono bg-[#0c101a] rounded-xl border border-[#1d263a]">Loading chart &amp; thesis...</div>}>
-              <StockConfluenceCard
-              stockData={selectedStock}
-              dematMode={demat?.mode}
-              isWatchlisted={watchlistSymbols.includes(selectedStock.symbol)}
-              onToggleWatchlist={handleToggleWatchlist}
-              holding={
-                demat?.holdings?.find((h) => h.symbol === selectedStock.symbol) ||
-                demat?.positions?.find((p) => p.symbol === selectedStock.symbol) ||
-                null
-              }
-              onExitPosition={handleExitPosition}
-              onExecuteOrder={(stock) => {
-                setOrderModalStock(stock);
-                setIsOrderModalOpen(true);
-              }}
-              onOpenWhatsApp={(stock) => {
-                setWhatsAppModalStock(stock);
-                setIsWhatsAppModalOpen(true);
-              }}
-              onClose={() => {
-                setIsDeepDiveModalOpen(false);
-                setSelectedStock(null);
-              }}
-              onPrev={() => handleNavigateStock(-1)}
-              onNext={() => handleNavigateStock(1)}
-              hasPrev={currentIndex > 0}
-              hasNext={currentIndex < currentList.length - 1}
-            />
-            </Suspense>
+            {isLoadingStock && !selectedStock ? (
+              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5">
+                <div className="flex items-center justify-between pb-4 border-b border-[#1b2336]">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    </div>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-mono font-bold text-white">
+                        {loadingStockSymbol || 'Loading Stock'}
+                      </h3>
+                      <p className="text-xs text-gray-400 font-mono">
+                        Fetching live NSE quote, 5-Pillar Confluence &amp; AI thesis...
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeDeepDiveModal}
+                    className="p-2 rounded-lg bg-[#161d2d] hover:bg-[#20293d] text-gray-400 hover:text-white transition-colors cursor-pointer"
+                    title="Close (Esc)"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Skeleton Trade Plan Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="h-16 rounded-xl bg-[#121724] border border-[#1e2638] animate-pulse" />
+                  ))}
+                </div>
+
+                {/* Skeleton Chart Area */}
+                <div className="h-72 rounded-xl bg-[#090d16] border border-[#1b2336] flex flex-col items-center justify-center gap-2.5">
+                  <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+                  <span className="text-xs font-mono text-gray-400">
+                    Preparing interactive candlestick chart...
+                  </span>
+                </div>
+
+                {/* Skeleton Pillars */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-20 rounded-xl bg-[#121724] border border-[#1e2638] animate-pulse" />
+                  ))}
+                </div>
+              </div>
+            ) : !isLoadingStock && stockLoadError && !selectedStock ? (
+              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-6 shadow-2xl max-w-lg mx-auto space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                      <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white">
+                        Unable to load {loadingStockSymbol || 'stock'}
+                      </h3>
+                      <p className="text-xs text-gray-400 mt-0.5">{stockLoadError}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeDeepDiveModal}
+                    className="p-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] text-gray-400 hover:text-white cursor-pointer"
+                    title="Close (Esc)"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1b2336]">
+                  <button
+                    type="button"
+                    onClick={closeDeepDiveModal}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-300 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  {loadingStockSymbol && (
+                    <button
+                      type="button"
+                      onClick={() => fetchStockEvaluation(loadingStockSymbol, true)}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : selectedStock ? (
+              <div className="relative">
+                {isLoadingStock && (
+                  <div className="absolute inset-0 z-30 bg-[#080c14]/60 backdrop-blur-[2px] rounded-xl flex items-start justify-center pt-16 pointer-events-auto">
+                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0c101a] border border-blue-500/40 shadow-2xl text-xs font-mono text-white">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                      <span>Loading {loadingStockSymbol}...</span>
+                    </div>
+                  </div>
+                )}
+                {stockLoadError && !isLoadingStock && (
+                  <div className="mb-2 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs flex items-center justify-between gap-2">
+                    <span>{stockLoadError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setStockLoadError(null)}
+                      className="text-amber-400 hover:text-white font-bold cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+                <Suspense
+                  fallback={
+                    <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-xs text-gray-400 font-mono bg-[#0c101a] rounded-xl border border-[#1d263a]">
+                      <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+                      <span>Loading chart &amp; thesis...</span>
+                    </div>
+                  }
+                >
+                  <StockConfluenceCard
+                    stockData={selectedStock}
+                    dematMode={demat?.mode}
+                    isWatchlisted={watchlistSymbols.includes(selectedStock.symbol)}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    holding={
+                      demat?.holdings?.find((h) => h.symbol === selectedStock.symbol) ||
+                      demat?.positions?.find((p) => p.symbol === selectedStock.symbol) ||
+                      null
+                    }
+                    onExitPosition={handleExitPosition}
+                    onExecuteOrder={(stock) => {
+                      setOrderModalStock(stock);
+                      setIsOrderModalOpen(true);
+                    }}
+                    onOpenWhatsApp={(stock) => {
+                      setWhatsAppModalStock(stock);
+                      setIsWhatsAppModalOpen(true);
+                    }}
+                    onClose={closeDeepDiveModal}
+                    onPrev={() => handleNavigateStock(-1)}
+                    onNext={() => handleNavigateStock(1)}
+                    hasPrev={currentIndex > 0}
+                    hasNext={currentIndex < currentList.length - 1}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
           </div>
         </div>
       )}
 
       {/* Modals */}
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          isDematModalOpen ||
+          isConnectBrokerOpen ||
+          isNiftyChartOpen ||
+          isOrderModalOpen ||
+          isWhatsAppModalOpen ||
+          isWhatsAppConfigOpen ||
+          isAuthModalOpen ||
+          isCommandOpen ? (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#0c101a] border border-[#20293d] shadow-2xl text-xs font-mono text-gray-200">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                <span>Loading...</span>
+              </div>
+            </div>
+          ) : null
+        }
+      >
       <DematPortfolioModal
         isOpen={isDematModalOpen}
         onClose={() => setIsDematModalOpen(false)}

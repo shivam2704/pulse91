@@ -19,6 +19,8 @@ export default function PortfolioPositionsPanel({
 }) {
   const [exitTarget, setExitTarget] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
+  const [isRunningCycle, setIsRunningCycle] = useState(false);
+  const [isTogglingTrader, setIsTogglingTrader] = useState(false);
 
   // Settled Order & Trade History from Supabase
   const [historyOrders, setHistoryOrders] = useState([]);
@@ -165,24 +167,54 @@ export default function PortfolioPositionsPanel({
 
           <div className="flex items-center gap-2.5">
             <button
-              onClick={onRunCycle}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151c2b] hover:bg-[#1e273d] text-gray-300 border border-[#243048] text-xs font-semibold transition-all"
+              disabled={isRunningCycle}
+              onClick={async () => {
+                setIsRunningCycle(true);
+                try {
+                  await onRunCycle?.();
+                } finally {
+                  setIsRunningCycle(false);
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151c2b] hover:bg-[#1e273d] text-gray-300 border border-[#243048] text-xs font-semibold transition-all disabled:opacity-50 cursor-pointer"
               title="Run 1 instant evaluation cycle across all positions & setups"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Evaluate Cycle</span>
+              <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isRunningCycle ? 'animate-spin' : ''}`} />
+              <span>{isRunningCycle ? 'Evaluating...' : 'Evaluate Cycle'}</span>
             </button>
 
             <button
-              onClick={onToggleAutotrader}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all shadow-md ${
+              disabled={isTogglingTrader}
+              onClick={async () => {
+                setIsTogglingTrader(true);
+                try {
+                  await onToggleAutotrader?.();
+                } finally {
+                  setIsTogglingTrader(false);
+                }
+              }}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all shadow-md disabled:opacity-50 cursor-pointer ${
                 isActive
                   ? 'bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/50'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-900/30'
               }`}
             >
-              {isActive ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              <span>{isActive ? 'Pause Auto-Trader' : 'Activate Auto-Trader'}</span>
+              {isTogglingTrader ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isActive ? (
+                <Pause className="w-4 h-4" />
+              ) : (
+                <Play className="w-4 h-4" />
+              )}
+              <span>
+                {isTogglingTrader
+                  ? isActive
+                    ? 'Pausing...'
+                    : 'Activating...'
+                  : isActive
+                  ? 'Pause Auto-Trader'
+                  : 'Activate Auto-Trader'}
+              </span>
             </button>
           </div>
         </div>

@@ -494,7 +494,7 @@ export default function StockConfluenceCard({
           return (
             <div className="bg-[#0f1422] border border-[#1b2336] rounded-lg p-3">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-gray-400 font-semibold text-[11px]">4. Delivery / F&O</span>
+                <span className="text-gray-400 font-semibold text-[11px]">4. Volume / VWAP Flow</span>
                 <span className="font-mono font-bold text-white">{s}/20</span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-[#1b2336] overflow-hidden mb-2.5">
@@ -505,7 +505,7 @@ export default function StockConfluenceCard({
                   ✓ Delivery: {pillars?.pillar_4_institutional_footprint?.details?.delivery_percentage}
                 </p>
                 <p className="text-gray-400">
-                  PCR: {pillars?.pillar_4_institutional_footprint?.details?.option_pcr}
+                  Flow: {pillars?.pillar_4_institutional_footprint?.details?.vwap_flow || pillars?.pillar_4_institutional_footprint?.details?.option_pcr}
                 </p>
               </div>
             </div>

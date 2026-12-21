@@ -703,7 +703,7 @@ class MarketDataEngine:
         return real_candles or []
 
     def _fetch_live_fundamentals(self, symbol: str) -> Dict[str, Optional[float]]:
-        """Fetches live Stock P/E and ROCE % from Screener.in (24h bounded cache, returns None if unavailable)."""
+        """Fetches live P/E, ROCE/ROE, Debt/Eq, and PAT growth from Screener.in with Yahoo Finance fallback."""
         sym = symbol.strip().upper()
         cache = getattr(self, "_fundamentals_cache", None)
         if cache is None:
@@ -712,14 +712,17 @@ class MarketDataEngine:
 
         now = time.time()
         cached = cache.get(sym)
-        if cached and (now - cached["_ts"]) < 86400:
-            return cached["data"]
+        if cached:
+            has_data = any(v is not None for v in cached["data"].values())
+            ttl = 86400 if has_data else 300  # Don't poison cache for 24h on transient fetch failure
+            if (now - cached["_ts"]) < ttl:
+                return cached["data"]
 
         res_data: Dict[str, Optional[float]] = {"pe": None, "roce": None, "debt_eq": None, "pat_growth": None}
+        headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
         try:
             import re
             import httpx
-            headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"}
             with httpx.Client(headers=headers, timeout=4.0, follow_redirects=True) as client:
                 for path in (f"/company/{sym}/consolidated/", f"/company/{sym}/"):
                     r = client.get(f"https://www.screener.in{path}")
@@ -732,19 +735,52 @@ class MarketDataEngine:
                     )
                     for k, v in ratios:
                         name_l = k.strip().lower()
-                        num_s = v.replace(",", "").strip()
+                        num_s = v.replace(",", "").replace("%", "").strip()
                         try:
                             val = float(num_s)
                         except ValueError:
                             continue
-                        if "stock p/e" in name_l:
+                        if "stock p/e" in name_l and res_data["pe"] is None:
                             res_data["pe"] = val
-                        elif name_l == "roce":
+                        elif name_l == "roce" and res_data["roce"] is None:
                             res_data["roce"] = val
+                        elif name_l == "roe" and res_data["roce"] is None:
+                            res_data["roce"] = val
+                        elif "debt to equity" in name_l and res_data["debt_eq"] is None:
+                            res_data["debt_eq"] = val
+                        elif ("profit growth" in name_l or "qtr profit var" in name_l) and res_data["pat_growth"] is None:
+                            res_data["pat_growth"] = val
                     if res_data["pe"] is not None or res_data["roce"] is not None:
                         break
         except Exception:
             pass
+
+        # Yahoo Finance quoteSummary fallback for any missing fundamental fields
+        if any(res_data[k] is None for k in ("pe", "roce", "debt_eq", "pat_growth")):
+            try:
+                import httpx
+                y_url = (
+                    f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{sym}.NS"
+                    "?modules=financialData,defaultKeyStatistics,summaryDetail"
+                )
+                with httpx.Client(headers=headers, timeout=4.0, follow_redirects=True) as client:
+                    yr = client.get(y_url)
+                    if yr.status_code == 200:
+                        result_list = (yr.json().get("quoteSummary") or {}).get("result") or []
+                        if result_list:
+                            block = result_list[0]
+                            fin = block.get("financialData") or {}
+                            sd = block.get("summaryDetail") or {}
+                            if res_data["pe"] is None and isinstance((sd.get("trailingPE") or {}).get("raw"), (int, float)):
+                                res_data["pe"] = round(float(sd["trailingPE"]["raw"]), 2)
+                            if res_data["roce"] is None and isinstance((fin.get("returnOnEquity") or {}).get("raw"), (int, float)):
+                                res_data["roce"] = round(float(fin["returnOnEquity"]["raw"]) * 100.0, 1)
+                            if res_data["debt_eq"] is None and isinstance((fin.get("debtToEquity") or {}).get("raw"), (int, float)):
+                                res_data["debt_eq"] = round(float(fin["debtToEquity"]["raw"]) / 100.0, 2)
+                            if res_data["pat_growth"] is None and isinstance((fin.get("earningsGrowth") or {}).get("raw"), (int, float)):
+                                res_data["pat_growth"] = round(float(fin["earningsGrowth"]["raw"]) * 100.0, 1)
+            except Exception:
+                pass
 
         if len(cache) >= 500:
             cache.pop(next(iter(cache)), None)

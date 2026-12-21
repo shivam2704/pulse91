@@ -48,6 +48,7 @@ class LLMQuantAnalyst:
             "ltp": evaluation.get("ltp"),
             "confluence_score": evaluation.get("confluence_score"),
             "verdict": evaluation.get("verdict"),
+            "divergence_warning": evaluation.get("divergence_warning"),
             "horizon": evaluation.get("horizon_name"),
             "pillars": {
                 "market_regime_score_out_of_20": (pillars.get("pillar_1_market_regime") or {}).get("score"),

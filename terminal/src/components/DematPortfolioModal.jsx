@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Wallet, ShieldCheck, ArrowUpRight, ArrowDownRight, Layers, AlertTriangle, RotateCcw, LogOut, ExternalLink } from 'lucide-react';
+import { X, Wallet, ShieldCheck, ArrowUpRight, ArrowDownRight, Layers, AlertTriangle, RotateCcw, LogOut, ExternalLink, Loader2 } from 'lucide-react';
 import { formatINR } from '../utils/formatters';
 import InfoTooltip from './InfoTooltip';
 
@@ -15,8 +15,26 @@ export default function DematPortfolioModal({
   const [confirmExitTarget, setConfirmExitTarget] = useState(null);
   const [isExiting, setIsExiting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
 
-  if (!isOpen || !portfolio) return null;
+  if (!isOpen) return null;
+
+  if (!portfolio) {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={onClose}
+      >
+        <div
+          className="bg-[#0c101a] border border-[#1e2638] rounded-2xl w-full max-w-sm shadow-2xl p-6 flex flex-col items-center gap-3 text-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+          <p className="text-xs font-mono text-gray-300">Loading Demat portfolio...</p>
+        </div>
+      </div>
+    );
+  }
 
   const {
     mode,
@@ -115,12 +133,20 @@ export default function DematPortfolioModal({
             ) : (
               onDisconnectBroker && (
                 <button
-                  onClick={onDisconnectBroker}
-                  className="text-xs bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 px-3 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                  disabled={isDisconnecting}
+                  onClick={async () => {
+                    setIsDisconnecting(true);
+                    try {
+                      await onDisconnectBroker();
+                    } finally {
+                      setIsDisconnecting(false);
+                    }
+                  }}
+                  className="text-xs bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 px-3 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 cursor-pointer"
                   title="Disconnect live broker session and revert to Sandbox"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Disconnect Broker</span>
+                  {isDisconnecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+                  <span>{isDisconnecting ? 'Disconnecting...' : 'Disconnect Broker'}</span>
                 </button>
               )
             )}

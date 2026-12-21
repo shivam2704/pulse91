@@ -210,3 +210,35 @@ def test_sepa_risk_gate_and_ai_verdict_alignment():
     assert fallback["action_verdict"] == "WATCHLIST / WAIT"
     assert "/15" in fallback["key_risk"]
 
+
+def test_regime_aware_beta_and_no_synthetic_pcr():
+    from core.quant.confluence import confluence_engine
+
+    bull_score, bull_details = confluence_engine._calc_pillar_1_regime(
+        {"is_market_bullish": True, "adx_14": 25.0, "fii_dii_net_flow_cr": 500.0},
+        {"sector": "Defence & Aerospace"},
+        {},
+    )
+    bear_score, bear_details = confluence_engine._calc_pillar_1_regime(
+        {"is_market_bullish": False, "adx_14": 25.0, "fii_dii_net_flow_cr": -500.0},
+        {"sector": "Defence & Aerospace"},
+        {},
+    )
+    assert bull_score > bear_score
+    assert "DRAWDOWN RISK" in bear_details["regime_alignment"]
+
+    p4_score, p4_details = confluence_engine._calc_pillar_4_institutional(
+        "AARNAV",
+        37.5,
+        {},
+        {"up_down_vol_ratio": 1.5, "vwap_20": 36.0, "vol_surge": 1.3, "rsi": 70.0},
+    )
+    assert p4_score == 20.0
+    assert "option_pcr" not in p4_details
+    assert "vwap_flow" in p4_details
+
+    # Unavailable fundamentals should yield neutral 7.5/15 rather than mislabeling N/A as weak 1.5/15
+    p5_na_score, p5_na_details = confluence_engine._calc_pillar_5_fundamental({})
+    assert p5_na_score == 7.5
+    assert p5_na_details.get("fundamentals_unavailable") is True
+
