@@ -100,11 +100,7 @@ async def lifespan(_app: FastAPI):
     _worker_tasks["broadcaster"] = asyncio.create_task(market_broadcaster_worker())
     async def _delayed_startup_warm():
         await asyncio.sleep(5.0)
-        await asyncio.gather(
-            asyncio.to_thread(market_data_engine.sync_live_indices),
-            asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache),
-            return_exceptions=True,
-        )
+        await asyncio.to_thread(market_data_engine.sync_live_indices)
 
     tasks = [
         asyncio.create_task(_delayed_startup_warm()),

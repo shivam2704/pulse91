@@ -119,8 +119,10 @@ class IPOTrackerService:
                 return None
 
         symbols = [item["symbol"] for item in target_items]
-        with ThreadPoolExecutor(max_workers=24) as executor:
+        with ThreadPoolExecutor(max_workers=4) as executor:
             evaluated = [r for r in executor.map(_eval_one, symbols) if r is not None]
+        import gc
+        gc.collect()
         evaluated.sort(key=lambda x: x["confluence_score"], reverse=True)
         return evaluated
 
