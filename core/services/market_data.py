@@ -13,6 +13,7 @@ import logging
 import threading
 from collections import OrderedDict
 import httpx
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any, Optional
 
@@ -21,10 +22,9 @@ logger = logging.getLogger("market_data")
 def is_nse_market_open() -> bool:
     """
     Checks if NSE/BSE cash equity market is currently in an active trading session:
-    Monday through Friday, 09:15 AM to 03:30 PM IST (UTC+5:30).
+    Monday through Friday, 09:15 AM to 03:30 PM IST (Asia/Kolkata).
     """
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-    now = datetime.datetime.now(ist)
+    now = datetime.datetime.now(ZoneInfo("Asia/Kolkata"))
     
     # Check weekend (Saturday = 5, Sunday = 6)
     if now.weekday() >= 5:
@@ -130,8 +130,22 @@ class MarketDataEngine:
         self._stock_candle_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
         self._fii_dii_cache: Dict[str, Any] = {"data": None, "timestamp": 0}
         self._breadth_cache: Dict[str, Any] = {"data": None, "timestamp": 0}
+        self._feed_consecutive_failures: int = 0
+        self._feed_circuit_open_until: float = 0.0
         self._load_indices_db_backup()
         self._init_live_prices()
+
+    def is_circuit_open(self) -> bool:
+        return time.time() < self._feed_circuit_open_until
+
+    def _record_feed_success(self) -> None:
+        self._feed_consecutive_failures = 0
+        self._feed_circuit_open_until = 0.0
+
+    def _record_feed_failure(self) -> None:
+        self._feed_consecutive_failures += 1
+        if self._feed_consecutive_failures >= 3:
+            self._feed_circuit_open_until = time.time() + 60.0
 
     def _load_indices_db_backup(self) -> None:
         """Restores last verified NSE index constituent lists from Supabase backup."""
@@ -261,7 +275,10 @@ class MarketDataEngine:
     def _fetch_stock_live_price(self, symbol: str) -> Optional[float]:
         """
         Fetches official real-time or EOD settlement price for any NSE equity symbol.
+        Uses a 3-failure / 60s circuit breaker so upstream outages degrade cleanly to cache.
         """
+        if self.is_circuit_open():
+            return None
         sym = symbol.upper().replace(".NS", "").replace(" ", "")
         try:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS?interval=1d&range=1d"
@@ -271,9 +288,11 @@ class MarketDataEngine:
                 meta = data["chart"]["result"][0]["meta"]
                 ltp = float(meta.get("regularMarketPrice", 0))
                 if ltp > 0 and math.isfinite(ltp):
+                    self._record_feed_success()
                     return round(ltp, 2)
+            self._record_feed_failure()
         except Exception:
-            pass
+            self._record_feed_failure()
         return None
 
     def get_live_price(self, symbol: str, fallback_price: Optional[float] = None) -> float:

@@ -252,6 +252,147 @@ class SupabaseService:
             logger.error(f"Supabase load_execution_logs error: {e}")
             raise RuntimeError(f"Supabase load_execution_logs failed: {e}") from e
 
+    # --- Order Safety, Idempotency & Audit Log ---
+
+    def reserve_order_intent(self, order: Dict[str, Any]) -> Dict[str, Any]:
+        """Atomically reserves an order intent before any broker call.
+
+        Returns {"inserted": True, "order": row} on first insertion, or
+        {"inserted": False, "order": existing_row} if idempotency_key already exists.
+        """
+        self._require_client()
+        idem_key = order.get("idempotency_key")
+        if not idem_key:
+            raise ValueError("idempotency_key is required for reserve_order_intent")
+
+        payload = {
+            "order_id": order.get("order_id"),
+            "account_id": order.get("account_id") or "SANDBOX_DEFAULT",
+            "mode": order.get("mode", "SANDBOX"),
+            "symbol": order.get("symbol"),
+            "side": order.get("side", "BUY"),
+            "product": order.get("product", "CNC"),
+            "quantity": int(order.get("quantity", 0)),
+            "price": float(order.get("price", 0.0)),
+            "sl_price": float(order["sl_price"]) if order.get("sl_price") is not None else None,
+            "target_price": float(order["target_price"]) if order.get("target_price") is not None else None,
+            "status": order.get("status", "PENDING_INTENT"),
+            "order_session": order.get("order_session", "REGULAR"),
+            "idempotency_key": idem_key,
+            "client_order_tag": order.get("client_order_tag"),
+            "sl_order_id": order.get("sl_order_id"),
+            "sl_status": order.get("sl_status", "PENDING"),
+            "created_at": datetime.now().isoformat(),
+        }
+        try:
+            res = self.client.table("orders").insert(payload).execute()
+            row = (res.data or [payload])[0]
+            return {"inserted": True, "order": row}
+        except Exception as e:
+            err_msg = str(e).lower()
+            if "23505" in err_msg or "duplicate" in err_msg or "unique" in err_msg:
+                existing = (
+                    self.client.table("orders")
+                    .select("*")
+                    .eq("idempotency_key", idem_key)
+                    .limit(1)
+                    .execute()
+                )
+                row = (existing.data or [payload])[0]
+                return {"inserted": False, "order": row}
+            if "pgrst204" in err_msg or "client_order_tag" in err_msg or "idempotency_key" in err_msg:
+                logger.warning("orders table missing 005 migration columns; falling back to base order insert.")
+                base_payload = {
+                    k: payload[k]
+                    for k in (
+                        "order_id", "account_id", "mode", "symbol", "side", "product",
+                        "quantity", "price", "sl_price", "target_price", "status",
+                        "order_session", "created_at",
+                    )
+                }
+                res = self.client.table("orders").insert(base_payload).execute()
+                row = (res.data or [base_payload])[0]
+                return {"inserted": True, "order": row}
+            logger.error(f"Supabase reserve_order_intent error: {e}")
+            raise RuntimeError(f"Supabase reserve_order_intent failed: {e}") from e
+
+    def update_order_status(self, idempotency_key: str, updates: Dict[str, Any]) -> bool:
+        self._require_client()
+        try:
+            self.client.table("orders").update(updates).eq("idempotency_key", idempotency_key).execute()
+            return True
+        except Exception as e:
+            err_msg = str(e).lower()
+            if "pgrst204" in err_msg or "idempotency_key" in err_msg or "sl_status" in err_msg:
+                order_id = updates.get("order_id")
+                base_updates = {k: v for k, v in updates.items() if k in ("order_id", "status")}
+                if order_id and base_updates:
+                    try:
+                        self.client.table("orders").update(base_updates).eq("order_id", order_id).execute()
+                        return True
+                    except Exception:
+                        pass
+                return False
+            logger.error(f"Supabase update_order_status error: {e}")
+            return False
+
+    def count_unreconciled_orders(self, account_id: str) -> int:
+        if not self.is_active:
+            return 0
+        try:
+            res = (
+                self.client.table("orders")
+                .select("order_id", count="exact")
+                .eq("account_id", account_id)
+                .in_("status", ["PENDING_INTENT", "UNKNOWN_TIMEOUT"])
+                .execute()
+            )
+            return int(res.count if res.count is not None else len(res.data or []))
+        except Exception as e:
+            logger.error(f"Supabase count_unreconciled_orders error: {e}")
+            return 0
+
+    def get_unreconciled_orders(self, account_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        if not self.is_active:
+            return []
+        try:
+            query = (
+                self.client.table("orders")
+                .select("*")
+                .in_("status", ["PENDING_INTENT", "UNKNOWN_TIMEOUT", "SUBMITTED"])
+            )
+            if account_id:
+                query = query.eq("account_id", account_id)
+            res = query.execute()
+            return res.data or []
+        except Exception as e:
+            logger.error(f"Supabase get_unreconciled_orders error: {e}")
+            return []
+
+    def add_order_audit_log(
+        self,
+        account_id: str,
+        event_type: str,
+        order_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        if not self.is_active:
+            return False
+        payload = {
+            "account_id": account_id,
+            "order_id": order_id,
+            "idempotency_key": idempotency_key,
+            "event_type": event_type,
+            "details": details or {},
+        }
+        try:
+            self.client.table("order_audit_log").insert(payload).execute()
+            return True
+        except Exception as e:
+            logger.warning(f"Supabase add_order_audit_log error: {e}")
+            return False
+
     # --- Key-Value Settings (Preferences) ---
 
     def get_setting(self, key: str, default: Any = None) -> Any:
@@ -281,13 +422,50 @@ class SupabaseService:
 
     # --- Dedicated Global Market Cache (`market_cache` table, with settings fallback) ---
 
-    def get_market_cache(self, cache_key: str, default: Any = None) -> Any:
+    def get_market_cache(
+        self,
+        cache_key: str,
+        default: Any = None,
+        max_age_secs: Optional[float] = None,
+        include_meta: bool = False,
+    ) -> Any:
         if not self.is_active:
             return default
         try:
-            res = self.client.table("market_cache").select("payload").eq("cache_key", cache_key).limit(1).execute()
+            res = (
+                self.client.table("market_cache")
+                .select("payload, updated_at")
+                .eq("cache_key", cache_key)
+                .limit(1)
+                .execute()
+            )
             if res.data:
-                return res.data[0].get("payload")
+                row = res.data[0]
+                payload = row.get("payload")
+                age_secs: Optional[float] = None
+                stale = False
+                updated_raw = row.get("updated_at")
+                if updated_raw:
+                    try:
+                        ts = datetime.fromisoformat(str(updated_raw).replace("Z", "+00:00"))
+                        if ts.tzinfo is None:
+                            age_secs = max(0.0, (datetime.now() - ts).total_seconds())
+                        else:
+                            from datetime import timezone
+                            age_secs = max(0.0, (datetime.now(timezone.utc) - ts).total_seconds())
+                        if max_age_secs is not None and age_secs > max_age_secs:
+                            stale = True
+                    except Exception:
+                        pass
+                if include_meta:
+                    return {
+                        "payload": payload,
+                        "data_age_secs": round(age_secs, 1) if age_secs is not None else None,
+                        "stale": stale,
+                    }
+                if stale:
+                    return default
+                return payload
         except Exception:
             pass
         return self.get_setting(cache_key, default=default)

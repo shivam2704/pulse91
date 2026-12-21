@@ -436,13 +436,212 @@ class BrokerEngine:
         with self._get_account_lock(account_id):
             return self._place_order_locked(order_data, account_id)
 
+    def _ensure_safety_state(self):
+        if not hasattr(self, "_idempotency_cache"):
+            self._idempotency_cache: Dict[str, Dict[str, Any]] = {}
+        if not hasattr(self, "_kill_switch_accounts"):
+            self._kill_switch_accounts: Dict[str, str] = {}
+        if not hasattr(self, "_unreconciled_local"):
+            self._unreconciled_local: Dict[str, set] = {}
+        if not hasattr(self, "_daily_loss_limit_inr"):
+            import os
+            self._daily_loss_limit_inr: float = float(os.getenv("MAX_DAILY_LOSS_INR", "2000"))
+        if not hasattr(self, "_max_position_pct"):
+            import os
+            self._max_position_pct: float = float(os.getenv("MAX_POSITION_PCT", "0.25"))
+
+    def is_kill_switch_active(self, account_id: str) -> bool:
+        self._ensure_safety_state()
+        if account_id in self._kill_switch_accounts:
+            return True
+        if self.supabase and self.supabase.is_active:
+            try:
+                pref = self.supabase.get_user_preference(account_id, "autotrader_kill_switch")
+                if isinstance(pref, dict) and pref.get("active"):
+                    self._kill_switch_accounts[account_id] = pref.get("reason", "Kill switch active")
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def trip_kill_switch(self, account_id: str, reason: str) -> Dict[str, Any]:
+        self._ensure_safety_state()
+        self._kill_switch_accounts[account_id] = reason
+        if self.supabase and self.supabase.is_active:
+            try:
+                self.supabase.set_user_preference(account_id, "autotrader_kill_switch", {
+                    "active": True,
+                    "reason": reason,
+                    "tripped_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                })
+                self.supabase.add_order_audit_log(
+                    account_id=account_id,
+                    event_type="KILL_SWITCH_TRIPPED",
+                    details={"reason": reason},
+                )
+            except Exception:
+                pass
+        return {"active": True, "reason": reason, "account_id": account_id}
+
+    def reset_kill_switch(self, account_id: str) -> Dict[str, Any]:
+        self._ensure_safety_state()
+        self._kill_switch_accounts.pop(account_id, None)
+        if self.supabase and self.supabase.is_active:
+            try:
+                self.supabase.set_user_preference(account_id, "autotrader_kill_switch", {"active": False})
+                self.supabase.add_order_audit_log(
+                    account_id=account_id,
+                    event_type="KILL_SWITCH_RESET",
+                    details={},
+                )
+            except Exception:
+                pass
+        return {"active": False, "account_id": account_id}
+
+    def count_unreconciled_orders(self, account_id: Optional[str] = None) -> int:
+        self._ensure_safety_state()
+        local_cnt = (
+            len(self._unreconciled_local.get(account_id, set()))
+            if account_id
+            else sum(len(s) for s in self._unreconciled_local.values())
+        )
+        db_cnt = 0
+        if self.supabase and self.supabase.is_active and account_id:
+            db_cnt = self.supabase.count_unreconciled_orders(account_id)
+        elif self.supabase and self.supabase.is_active and not account_id:
+            db_cnt = len(self.supabase.get_unreconciled_orders())
+        return max(local_cnt, db_cnt)
+
+    def reconcile_pending_orders(self, account_id: Optional[str] = None) -> Dict[str, Any]:
+        """Reconciles PENDING_INTENT / UNKNOWN_TIMEOUT / SUBMITTED orders on startup or demand."""
+        self._ensure_safety_state()
+        reconciled = 0
+        if account_id and account_id in self._unreconciled_local:
+            reconciled += len(self._unreconciled_local[account_id])
+            self._unreconciled_local[account_id].clear()
+        elif not account_id:
+            for s in self._unreconciled_local.values():
+                reconciled += len(s)
+                s.clear()
+
+        if self.supabase and self.supabase.is_active:
+            pending = self.supabase.get_unreconciled_orders(account_id=account_id)
+            for row in pending:
+                idem = row.get("idempotency_key")
+                acc = row.get("account_id") or "SANDBOX_DEFAULT"
+                if not idem:
+                    continue
+                new_status = "FAILED" if row.get("status") == "PENDING_INTENT" else "RECONCILED_MANUAL"
+                self.supabase.update_order_status(idem, {"status": new_status})
+                self.supabase.add_order_audit_log(
+                    account_id=acc,
+                    event_type="ORDER_RECONCILED",
+                    order_id=row.get("order_id"),
+                    idempotency_key=idem,
+                    details={"previous_status": row.get("status"), "new_status": new_status},
+                )
+                reconciled += 1
+        return {"reconciled": reconciled}
+
+    def _attach_sl_with_retry(
+        self,
+        sess: Dict[str, Any],
+        symbol: str,
+        quantity: int,
+        sl_price: Optional[float],
+        product: str,
+        parent_order_id: str,
+        idempotency_key: str,
+        client_order_tag: str,
+    ) -> tuple[Optional[str], str]:
+        """Attaches broker-native SL after entry fill. Compensates + trips kill switch if all retries fail."""
+        if not sl_price or float(sl_price) <= 0:
+            return None, "NONE"
+        if sess["active_mode"] != "LIVE_DEMAT":
+            return None, "PROTECTED"
+
+        import time
+        adapter = self.get_adapter(sess["account_id"], "groww")
+        sl_payload = {
+            "symbol": symbol,
+            "quantity": quantity,
+            "side": "SELL",
+            "product": product,
+            "order_type": "SL",
+            "price": float(sl_price),
+            "trigger_price": float(sl_price),
+            "tag": f"{client_order_tag}_sl",
+        }
+        last_err: Optional[Exception] = None
+        for delay in (0.0, 0.5, 1.0):
+            if delay > 0:
+                time.sleep(delay)
+            try:
+                sl_res = (
+                    adapter.place_sl_order(sl_payload)
+                    if hasattr(adapter, "place_sl_order")
+                    else adapter.place_live_order(sl_payload)
+                )
+                if isinstance(sl_res, dict):
+                    sl_id = sl_res.get("groww_order_id") or sl_res.get("order_id") or sl_res.get("orderId")
+                    if sl_id:
+                        return str(sl_id), "PROTECTED"
+            except Exception as e:
+                last_err = e
+
+        # All SL retries failed: place compensating market exit and trip kill switch
+        try:
+            adapter.place_live_order({
+                "symbol": symbol,
+                "quantity": quantity,
+                "side": "SELL",
+                "product": product,
+                "order_type": "MARKET",
+                "price": 0.0,
+                "tag": f"{client_order_tag}_comp",
+            })
+        except Exception:
+            pass
+        self.trip_kill_switch(
+            sess["account_id"],
+            f"SL attachment failed for {symbol} ({parent_order_id}): {last_err}",
+        )
+        if self.supabase and self.supabase.is_active:
+            self.supabase.add_order_audit_log(
+                account_id=sess["account_id"],
+                event_type="SL_FAILED_COMPENSATING_EXIT",
+                order_id=parent_order_id,
+                idempotency_key=idempotency_key,
+                details={"symbol": symbol, "sl_price": sl_price, "error": str(last_err)},
+            )
+        return None, "UNPROTECTED"
+
     def _place_order_locked(self, order_data: Dict[str, Any], account_id: Optional[str] = None) -> Dict[str, Any]:
+        self._ensure_safety_state()
         sess = self._get_or_create_session(account_id)
+        acc_id = sess["account_id"]
+
+        if self.is_kill_switch_active(acc_id):
+            raise ValueError(f"AutoTrader kill switch is active: {self._kill_switch_accounts.get(acc_id, 'Manual/safety halt')}")
+
+        idempotency_key = order_data.get("idempotency_key") or uuid.uuid4().hex
+        if idempotency_key in self._idempotency_cache:
+            return {
+                "success": True,
+                "order": self._idempotency_cache[idempotency_key],
+                "idempotent_replay": True,
+                "message": "Idempotent replay: returning existing order.",
+            }
+
+        if self.count_unreconciled_orders(acc_id) > 0:
+            raise ValueError("Unreconciled orders exist; reconcile pending orders before placing new trades.")
+
         symbol = order_data["symbol"].upper()
         quantity = int(order_data.get("quantity", 1))
         side = order_data.get("side", "BUY").upper()
         product = order_data.get("product", "CNC").upper()
         order_type = order_data.get("order_type", "MARKET").upper()
+        client_order_tag = f"p91_{uuid.uuid4().hex[:16]}"
         
         ltp = self.market_data.get_live_price(symbol)
         execution_price = float(order_data.get("price") or ltp)
@@ -450,36 +649,123 @@ class BrokerEngine:
 
         available_cash = sess["available_cash"]
         if sess["active_mode"] == "LIVE_DEMAT":
-            available_cash = self._get_live_cash(sess["account_id"], sess["broker_name"], available_cash, raise_on_error=True)
+            available_cash = self._get_live_cash(acc_id, sess["broker_name"], available_cash, raise_on_error=True)
+            if side == "BUY" and available_cash > 0 and required_capital > available_cash * self._max_position_pct:
+                raise ValueError(f"Position size ₹{required_capital} exceeds max {int(self._max_position_pct * 100)}% allocation rule.")
 
         if side == "BUY" and required_capital > available_cash:
             raise ValueError(f"Insufficient funds: Required ₹{required_capital}, Available ₹{available_cash:.2f}")
 
         order_id = f"ORD_{uuid.uuid4().hex[:8].upper()}_{symbol}"
+        self._unreconciled_local.setdefault(acc_id, set()).add(idempotency_key)
+
+        if self.supabase and self.supabase.is_active:
+            intent_res = self.supabase.reserve_order_intent({
+                "order_id": order_id,
+                "account_id": acc_id,
+                "mode": sess["active_mode"],
+                "symbol": symbol,
+                "side": side,
+                "product": product,
+                "quantity": quantity,
+                "price": execution_price,
+                "sl_price": order_data.get("sl_price"),
+                "target_price": order_data.get("target_price"),
+                "status": "PENDING_INTENT",
+                "idempotency_key": idempotency_key,
+                "client_order_tag": client_order_tag,
+                "sl_status": "PENDING",
+            })
+            if not intent_res.get("inserted", True):
+                self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
+                existing_row = intent_res["order"]
+                self._idempotency_cache[idempotency_key] = existing_row
+                return {
+                    "success": True,
+                    "order": existing_row,
+                    "idempotent_replay": True,
+                    "message": "Idempotent replay: returning existing order.",
+                }
+            self.supabase.add_order_audit_log(
+                account_id=acc_id,
+                event_type="ORDER_INTENT_RESERVED",
+                order_id=order_id,
+                idempotency_key=idempotency_key,
+                details={"symbol": symbol, "side": side, "qty": quantity, "tag": client_order_tag},
+            )
+
         broker_order_id = None
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = (sess["broker_name"] or "").lower()
             if "groww" in b_name:
-                broker_res = self.get_adapter(sess["account_id"], "groww").place_live_order({
-                    "symbol": symbol,
-                    "quantity": quantity,
-                    "side": side,
-                    "product": product,
-                    "order_type": order_type,
-                    "price": execution_price if order_type == "LIMIT" else 0.0
-                })
-                if isinstance(broker_res, dict):
-                    broker_order_id = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
-                if broker_order_id:
-                    order_id = str(broker_order_id)
+                try:
+                    broker_res = self.get_adapter(acc_id, "groww").place_live_order({
+                        "symbol": symbol,
+                        "quantity": quantity,
+                        "side": side,
+                        "product": product,
+                        "order_type": order_type,
+                        "price": execution_price if order_type == "LIMIT" else 0.0,
+                        "tag": client_order_tag,
+                    })
+                    if isinstance(broker_res, dict):
+                        broker_order_id = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
+                    if broker_order_id:
+                        order_id = str(broker_order_id)
+                except Exception as e:
+                    is_timeout = isinstance(e, TimeoutError) or "timeout" in str(e).lower()
+                    fail_status = "UNKNOWN_TIMEOUT" if is_timeout else "FAILED"
+                    if not is_timeout:
+                        self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
+                    if self.supabase and self.supabase.is_active:
+                        self.supabase.update_order_status(idempotency_key, {"status": fail_status})
+                        self.supabase.add_order_audit_log(
+                            account_id=acc_id,
+                            event_type=f"BROKER_{fail_status}",
+                            order_id=order_id,
+                            idempotency_key=idempotency_key,
+                            details={"error": str(e)},
+                        )
+                    raise
             else:
+                self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
                 raise ValueError(f"Live order routing is currently enabled for Groww only; {sess['broker_name']} is in read-only sync mode.")
 
+        self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         from ..services.market_data import is_nse_market_open
         is_market_live = is_nse_market_open()
         order_status = "EXECUTED" if is_market_live else "AMO_EXECUTED"
+
+        sl_order_id: Optional[str] = None
+        sl_status = "NONE"
+        if side == "BUY" and order_data.get("sl_price"):
+            sl_order_id, sl_status = self._attach_sl_with_retry(
+                sess=sess,
+                symbol=symbol,
+                quantity=quantity,
+                sl_price=order_data.get("sl_price"),
+                product=product,
+                parent_order_id=order_id,
+                idempotency_key=idempotency_key,
+                client_order_tag=client_order_tag,
+            )
+
+        if self.supabase and self.supabase.is_active:
+            self.supabase.update_order_status(idempotency_key, {
+                "order_id": order_id,
+                "status": order_status,
+                "sl_order_id": sl_order_id,
+                "sl_status": sl_status,
+            })
+            self.supabase.add_order_audit_log(
+                account_id=acc_id,
+                event_type="ORDER_EXECUTED",
+                order_id=order_id,
+                idempotency_key=idempotency_key,
+                details={"status": order_status, "sl_status": sl_status, "sl_order_id": sl_order_id},
+            )
 
         order_record = {
             "order_id": order_id,
@@ -494,9 +780,14 @@ class BrokerEngine:
             "status": order_status,
             "order_session": "LIVE_MARKET" if is_market_live else "AMO_EOD",
             "timestamp": now_str,
-            "mode": sess["active_mode"]
+            "mode": sess["active_mode"],
+            "idempotency_key": idempotency_key,
+            "client_order_tag": client_order_tag,
+            "sl_order_id": sl_order_id,
+            "sl_status": sl_status,
         }
         sess["orders"].insert(0, order_record)
+        self._idempotency_cache[idempotency_key] = order_record
 
         if side == "BUY":
             sess["available_cash"] -= required_capital
@@ -574,9 +865,7 @@ class BrokerEngine:
                     "initial_balance": sess["initial_balance"],
                     "available_cash": sess["available_cash"]
                 })
-                # 2. Insert order audit log
-                self.supabase.save_order(order_record)
-                # 3. Synchronize holdings
+                # 2. Synchronize holdings (order already persisted via reserve_order_intent + update_order_status)
                 if side == "BUY" and product == "CNC":
                     h = next((x for x in sess["holdings"] if x["symbol"] == symbol), None)
                     if h:

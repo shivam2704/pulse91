@@ -153,30 +153,11 @@ class ConfluenceEngine:
         # Pillar 5: Fundamental Quality & Earnings Cushion (Max 15 pts)
         p5_score, p5_details = self._calc_pillar_5_fundamental(profile)
 
-        # Total Confluence Score (0 - 100)
-        total_score = round(p1_score + p2_score + p3_score + p4_score + p5_score, 1)
+        # Total Confluence Score (0 - 100) before risk-gate caps
+        raw_score = round(p1_score + p2_score + p3_score + p4_score + p5_score, 1)
 
-        # Institutional Quant Verdict & Action Thresholds
-        if total_score >= 80.0:
-            verdict = "STRONG BUY"
-            action_badge = "CONFLUENCE_HIGH"
-            conviction_rate = "High-Confluence Setup"
-        elif total_score >= 65.0:
-            verdict = "MOMENTUM BUY"
-            action_badge = "CONFLUENCE_MEDIUM"
-            conviction_rate = "Momentum Setup"
-        elif total_score >= 45.0:
-            verdict = "NEUTRAL / WATCHLIST"
-            action_badge = "CONFLUENCE_NEUTRAL"
-            conviction_rate = "Neutral / Watchlist"
-        else:
-            verdict = "AVOID / BEARISH"
-            action_badge = "CONFLUENCE_LOW"
-            conviction_rate = "Weak / High Risk"
-
-        holding_duration, horizon_name = self._determine_holding_duration(total_score, p3_details, p5_details)
-
-        # Determine Exact Entry, Stop-Loss, and Take-Profit Targets from Real ATR
+        # Determine Exact Entry, Stop-Loss, and Take-Profit Targets from Real ATR first
+        # so SEPA/CANSLIM risk gates can inspect stop-loss % before assigning final verdict.
         atr = indicators["atr"]
         safe_ltp = ltp if ltp and ltp > 0 else 0.0
         entry_low = round(safe_ltp * 0.998, 2)
@@ -188,6 +169,33 @@ class ConfluenceEngine:
 
         target_1 = round(safe_ltp + (sl_distance * 2.0), 2)
         target_1_pct = round(((target_1 - safe_ltp) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
+
+        # Institutional Quant Verdict & SEPA/CANSLIM Risk Gates
+        weak_fundamentals = p5_score < 4.5  # < 30% of 15-pt fundamental pillar
+        wide_stop_loss = sl_percent > 10.0  # Exceeds Minervini 10% hard SL ceiling
+
+        if raw_score >= 80.0 and not weak_fundamentals and not wide_stop_loss:
+            total_score = raw_score
+            verdict = "STRONG BUY"
+            action_badge = "CONFLUENCE_HIGH"
+            conviction_rate = "High-Confluence Setup"
+        elif raw_score >= 65.0 and not (weak_fundamentals and wide_stop_loss):
+            total_score = min(raw_score, 79.9)
+            verdict = "MOMENTUM BUY"
+            action_badge = "CONFLUENCE_MEDIUM"
+            conviction_rate = "Momentum (Risk-Gated)" if raw_score >= 80.0 else "Momentum Setup"
+        elif raw_score >= 45.0:
+            total_score = min(raw_score, 64.9) if raw_score >= 65.0 else raw_score
+            verdict = "NEUTRAL / WATCHLIST"
+            action_badge = "CONFLUENCE_NEUTRAL"
+            conviction_rate = "Risk-Gated Watchlist" if raw_score >= 65.0 else "Neutral / Watchlist"
+        else:
+            total_score = raw_score
+            verdict = "AVOID / BEARISH"
+            action_badge = "CONFLUENCE_LOW"
+            conviction_rate = "Weak / High Risk"
+
+        holding_duration, horizon_name = self._determine_holding_duration(total_score, p3_details, p5_details)
         target_2 = round(safe_ltp + (sl_distance * 3.2), 2)
         target_2_pct = round(((target_2 - safe_ltp) / safe_ltp) * 100, 2) if safe_ltp > 0 else 0.0
 
@@ -214,6 +222,7 @@ class ConfluenceEngine:
             "ltp": ltp,
             "day_change_pct": indicators.get("day_change_pct", 0.0),
             "confluence_score": total_score,
+            "raw_confluence_score": raw_score,
             "verdict": verdict,
             "action_badge": action_badge,
             "conviction_rate": conviction_rate,

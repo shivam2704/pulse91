@@ -16,6 +16,7 @@ import uuid
 from typing import Dict, List, Any, Optional
 
 from ..services import market_data_engine, whatsapp_alerter, supabase_service
+from ..services.auth_service import is_owner_account
 from ..services.market_data import is_nse_market_open
 from .gateway import broker_engine
 from ..quant import confluence_engine, IndexScannerEngine
@@ -276,6 +277,9 @@ class AutoTraderEngine:
 
         for acc_id in account_ids:
             self._last_cycle_meta[acc_id] = {"at": now_str, "mode": cycle_mode}
+            overview = broker_engine.get_portfolio_overview(acc_id)
+            if overview.get("mode") == "LIVE_DEMAT" and not is_owner_account(acc_id):
+                continue
             cfg = self._get_config(acc_id)
             self._sync_with_holdings(acc_id)
             user_positions = self.managed_positions.setdefault(acc_id, {})

@@ -39,6 +39,11 @@ def run_migrations() -> None:
     try:
         with psycopg.connect(db_url, connect_timeout=8) as conn:
             with conn.cursor() as cur:
+                cur.execute("SELECT pg_try_advisory_xact_lock(91009100)")
+                locked = cur.fetchone()
+                if not locked or not locked[0]:
+                    logger.info("Another instance holds migration advisory lock; skipping.")
+                    return
                 cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS public.schema_migrations (

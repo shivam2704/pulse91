@@ -4,17 +4,21 @@ Pulse91 - Dalal Street Intelligent Quant Terminal & Demat Gateway Server
 """
 
 import asyncio
+import hmac
 import json
 import datetime
 import os
+import platform
+import resource
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -24,8 +28,53 @@ from .routers.demat_router import router as demat_router
 from .routers.trade_router import router as trade_router
 from .routers.alerts_router import router as alerts_router
 from .routers.watchlist_router import router as watchlist_router
-from .services import market_data_engine
+from .services import market_data_engine, supabase_service
 from .brokers import broker_engine, autotrader_engine
+
+_IST = ZoneInfo("Asia/Kolkata")
+_worker_heartbeats: dict[str, float] = {}
+_worker_tasks: dict[str, asyncio.Task] = {}
+_last_premarket_sync_date: str | None = None
+
+
+def _get_client_ip(request: Request) -> str:
+    """Extracts the rightmost X-Forwarded-For IP appended by Render's trusted edge proxy."""
+    xff = request.headers.get("X-Forwarded-For") or request.headers.get("x-forwarded-for")
+    if xff:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
+    return request.client.host if request.client else "unknown"
+
+
+def _get_rss_mb() -> float:
+    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    divisor = (1024 * 1024) if platform.system() == "Darwin" else 1024
+    return round(usage / divisor, 2)
+
+
+async def _run_premarket_sync_if_needed() -> bool:
+    """Runs once-daily pre-market (08:15-09:10 IST) sync with Supabase restart-safe marker."""
+    global _last_premarket_sync_date
+    now_ist = datetime.datetime.now(_IST)
+    today_str = now_ist.date().isoformat()
+    if not (now_ist.weekday() < 5 and datetime.time(8, 15) <= now_ist.time() <= datetime.time(9, 10)):
+        return False
+    if _last_premarket_sync_date == today_str:
+        return False
+    if supabase_service.is_active:
+        cached = supabase_service.get_market_cache("last_premarket_sync_date")
+        if isinstance(cached, dict) and cached.get("date") == today_str:
+            _last_premarket_sync_date = today_str
+            return False
+
+    from .services.ipo_service import ipo_tracker_service
+    _last_premarket_sync_date = today_str
+    if supabase_service.is_active:
+        supabase_service.set_market_cache("last_premarket_sync_date", {"date": today_str})
+    await asyncio.to_thread(market_data_engine.sync_live_indices, True)
+    await asyncio.to_thread(ipo_tracker_service.fetch_recent_listings, 36500, True)
+    return True
 
 _is_prod = os.getenv("ENV", "").lower() == "production"
 _MAX_WS_CLIENTS = 100
@@ -45,12 +94,14 @@ async def lifespan(_app: FastAPI):
     from .services.migrations import run_migrations
     from .services.ipo_service import ipo_tracker_service
     await asyncio.to_thread(run_migrations)
+    await asyncio.to_thread(broker_engine.reconcile_pending_orders)
+    _worker_tasks["autotrader"] = asyncio.create_task(autotrader_background_worker())
+    _worker_tasks["watchlist"] = asyncio.create_task(watchlist_alert_worker())
+    _worker_tasks["broadcaster"] = asyncio.create_task(market_broadcaster_worker())
     tasks = [
         asyncio.create_task(asyncio.to_thread(market_data_engine.sync_live_indices)),
         asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache)),
-        asyncio.create_task(autotrader_background_worker()),
-        asyncio.create_task(watchlist_alert_worker()),
-        asyncio.create_task(market_broadcaster_worker()),
+        *_worker_tasks.values(),
     ]
     try:
         yield
@@ -95,7 +146,7 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
     """
     path = request.url.path
     if any(path.startswith(p) for p in _RATE_LIMITED_PREFIXES):
-        client_ip = (request.client.host if request.client else "unknown")
+        client_ip = _get_client_ip(request)
         now_ts = time.time()
         bucket = _RATE_BUCKETS[f"{client_ip}:{path}"]
         while bucket and (now_ts - bucket[0]) > 60.0:
@@ -148,10 +199,29 @@ app.include_router(alerts_router)
 app.include_router(watchlist_router)
 
 
+_health_cache: dict[str, object] = {"ts": 0.0, "unreconciled": 0, "regime": None}
+
+
 @app.get("/health")
 @app.get("/api/v1/health")
-def health_check():
-    regime = market_data_engine.get_market_regime()
+async def health_check():
+    now_ts = time.time()
+    if (now_ts - float(_health_cache["ts"])) > 15.0 or _health_cache["regime"] is None:
+        regime, unreconciled = await asyncio.gather(
+            asyncio.to_thread(market_data_engine.get_market_regime),
+            asyncio.to_thread(broker_engine.count_unreconciled_orders),
+        )
+        _health_cache["ts"] = now_ts
+        _health_cache["regime"] = regime
+        _health_cache["unreconciled"] = unreconciled
+    else:
+        regime = _health_cache["regime"]
+        unreconciled = _health_cache["unreconciled"]
+
+    heartbeat_ages = {
+        name: round(now_ts - ts, 1)
+        for name, ts in _worker_heartbeats.items()
+    }
     return {
         "status": "ONLINE",
         "service": "Pulse91 Core Engine",
@@ -159,7 +229,47 @@ def health_check():
         "nifty_50": regime["nifty_ltp"],
         "regime": regime["regime_status"],
         "broker_mode": "SANDBOX",
-        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
+        "db_ok": bool(supabase_service.is_active),
+        "feed_circuit_open": bool(getattr(market_data_engine, "is_circuit_open", lambda: False)()),
+        "rss_mb": _get_rss_mb(),
+        "unreconciled_orders_count": unreconciled,
+        "worker_heartbeat_ages": heartbeat_ages,
+        "timestamp": datetime.datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST")
+    }
+
+
+@app.post("/api/v1/cron/tick")
+async def cron_tick(x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret")):
+    """External 5-minute watchdog endpoint: verifies worker heartbeats and triggers premarket/market tasks."""
+    expected = os.getenv("CRON_SECRET", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="CRON_SECRET is not configured on server.")
+    if not x_cron_secret or not hmac.compare_digest(x_cron_secret, expected):
+        raise HTTPException(status_code=401, detail="Invalid X-Cron-Secret.")
+
+    now_ts = time.time()
+    restarted: list[str] = []
+    factories = {
+        "autotrader": (autotrader_background_worker, 90.0),
+        "watchlist": (watchlist_alert_worker, 360.0),
+        "broadcaster": (market_broadcaster_worker, 90.0),
+    }
+    for name, (coro_fn, max_age) in factories.items():
+        task = _worker_tasks.get(name)
+        last_hb = _worker_heartbeats.get(name, 0.0)
+        if task is None or task.done() or (last_hb > 0 and (now_ts - last_hb) > max_age):
+            if task and not task.done():
+                task.cancel()
+            _worker_tasks[name] = asyncio.create_task(coro_fn())
+            restarted.append(name)
+
+    premarket_synced = await _run_premarket_sync_if_needed()
+    return {
+        "ok": True,
+        "restarted_workers": restarted,
+        "premarket_synced": premarket_synced,
+        "unreconciled_orders_count": broker_engine.count_unreconciled_orders(),
+        "timestamp": datetime.datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST"),
     }
 
 # Active WebSocket Connections Pool
@@ -170,6 +280,7 @@ async def autotrader_background_worker():
     Runs in background, checking entry and exit conditions when autotrader is active.
     """
     while True:
+        _worker_heartbeats["autotrader"] = time.time()
         try:
             if autotrader_engine.is_active:
                 await autotrader_engine.run_cycle()
@@ -184,23 +295,11 @@ async def watchlist_alert_worker():
     2. Checks starred watchlist triggers (Pivot Breakout & Confluence >= 80) during NSE market hours.
     """
     from .services.watchlist_service import watchlist_service
-    from .services.ipo_service import ipo_tracker_service
-    last_premarket_date = None
-    ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
     while True:
+        _worker_heartbeats["watchlist"] = time.time()
         try:
-            now_ist = datetime.datetime.now(ist_tz)
-            today_str = now_ist.date().isoformat()
-            if (
-                now_ist.weekday() < 5
-                and datetime.time(8, 15) <= now_ist.time() <= datetime.time(9, 10)
-                and last_premarket_date != today_str
-            ):
-                last_premarket_date = today_str
-                await asyncio.to_thread(market_data_engine.sync_live_indices, True)
-                await asyncio.to_thread(ipo_tracker_service.fetch_recent_listings, 36500, True)
-
+            await _run_premarket_sync_if_needed()
             await asyncio.to_thread(watchlist_service.evaluate_watchlist_alerts)
         except Exception as e:
             print("Watchlist alert worker note:", e)
@@ -233,6 +332,7 @@ async def market_broadcaster_worker():
     global _latest_ws_payload_text
     last_market_json = None
     while True:
+        _worker_heartbeats["broadcaster"] = time.time()
         sleep_secs = 60.0
         try:
             if connected_clients:
@@ -264,6 +364,10 @@ async def market_broadcaster_worker():
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    if _is_prod and origin and origin not in _allowed_origins:
+        await websocket.close(code=1008)
+        return
     if len(connected_clients) >= _MAX_WS_CLIENTS:
         await websocket.close(code=1013)
         return

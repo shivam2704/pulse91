@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from typing import Optional
 from ..brokers import broker_engine
 from ..models import ModeSwitchPayload as SwitchModeRequest, BrokerConnectPayload as ConnectBrokerRequest
-from ..services.auth_service import get_current_user_id
+from ..services.auth_service import get_current_user_id, require_owner_for_live
 
 router = APIRouter(prefix="/api/v1/demat", tags=["Demat & Broker Gateway"])
 
@@ -30,6 +30,7 @@ def connect_user_broker(
             status_code=401,
             detail="Authentication required: Please sign in or create an account to securely connect a real Demat broker."
         )
+    require_owner_for_live(user_account)
     broker_upper = payload.broker.upper()
     try:
         if broker_upper == "GROWW":
@@ -196,6 +197,7 @@ def switch_demat_mode(
                     status_code=401,
                     detail="Authentication required: Please sign in or create an account to activate Live Demat mode."
                 )
+            require_owner_for_live(account_id)
             b_name = (payload.broker or "Groww").upper()
             if "GROWW" in b_name:
                 adapter = broker_engine.get_adapter(account_id, "groww")

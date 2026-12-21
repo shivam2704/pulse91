@@ -52,9 +52,9 @@ class LLMQuantAnalyst:
             "pillars": {
                 "market_regime_score_out_of_20": (pillars.get("pillar_1_market_regime") or {}).get("score"),
                 "sector_momentum_score_out_of_20": (pillars.get("pillar_2_sector_momentum") or {}).get("score"),
-                "technical_structure_score_out_of_20": (pillars.get("pillar_3_technical_structure") or {}).get("score"),
+                "technical_structure_score_out_of_25": (pillars.get("pillar_3_technical_structure") or {}).get("score"),
                 "institutional_footprint_score_out_of_20": (pillars.get("pillar_4_institutional_footprint") or {}).get("score"),
-                "fundamental_health_score_out_of_20": (pillars.get("pillar_5_fundamental_health") or {}).get("score"),
+                "fundamental_health_score_out_of_15": (pillars.get("pillar_5_fundamental_health") or {}).get("score"),
             },
             "vcp_pivot": vcp.get("pivot_buy_point"),
             "entry_range": trade_plan.get("entry_range"),
@@ -64,17 +64,32 @@ class LLMQuantAnalyst:
             "target_1_pct": trade_plan.get("target_1_pct"),
         }
 
+    @staticmethod
+    def _align_action_verdict(quant_verdict: Optional[str]) -> str:
+        """Deterministic guardrail ensuring AI thesis badge never contradicts the quant verdict."""
+        v = str(quant_verdict or "").upper()
+        if "STRONG BUY" in v:
+            return "BUY SETUP"
+        if "MOMENTUM" in v:
+            return "MOMENTUM WATCH"
+        if "WATCHLIST" in v or "NEUTRAL" in v:
+            return "WATCHLIST / WAIT"
+        return "WAIT / AVOID"
+
     def _build_prompt(self, telemetry: Dict[str, Any]) -> str:
+        aligned_verdict = self._align_action_verdict(telemetry.get("verdict"))
         return (
             "You are an institutional Indian equity quant analyst for Pulse91. "
-            "Analyze ONLY the public NSE stock telemetry below to answer whether a trader should consider buying or waiting based strictly on the 5-pillar confluence score and risk-reward.\n\n"
+            "Explain the public NSE stock telemetry below. The deterministic quant verdict is authoritative; "
+            f'you MUST set "action_verdict" to "{aligned_verdict}" so the narrative stays aligned with the quant engine, '
+            "while candidly highlighting any weak pillar or wide stop-loss in key_risk.\n\n"
             f"Telemetry JSON:\n{json.dumps(telemetry, indent=2)}\n\n"
             "Respond ONLY with valid JSON (no markdown fences) containing these exact 4 keys:\n"
             '{\n'
-            '  "action_verdict": "BUY SETUP" or "MOMENTUM WATCH" or "WAIT / AVOID",\n'
+            f'  "action_verdict": "{aligned_verdict}",\n'
             '  "bullish_edge": "1 concise sentence citing specific score/VCP/target edge",\n'
             '  "key_risk": "1 concise sentence citing stop-loss risk, extension, or weak pillar",\n'
-            '  "confluence_takeaway": "1 concise actionable sentence summarizing buy vs wait against the confluence score"\n'
+            '  "confluence_takeaway": "1 concise actionable sentence summarizing the setup aligned with the quant verdict"\n'
             '}'
         )
 
@@ -141,26 +156,28 @@ class LLMQuantAnalyst:
         p = t.get("pillars") or {}
 
         weakest_name = "risk-reward"
-        weakest_val = 999
+        weakest_val = 999.0
+        weakest_max = 20
         for k, v in p.items():
-            if v is not None and float(v) < weakest_val:
-                weakest_val = float(v)
-                weakest_name = k.replace("_score", "").replace("_", " ")
+            if v is not None:
+                max_pts = 25 if "out_of_25" in k else (15 if "out_of_15" in k else 20)
+                if (float(v) / max_pts) < (weakest_val / weakest_max):
+                    weakest_val = float(v)
+                    weakest_max = max_pts
+                    weakest_name = k.split("_score")[0].replace("_", " ")
 
-        if score >= 80:
-            action = "BUY SETUP"
-            takeaway = f"{sym} scores {score}/100 on the 5-pillar matrix, qualifying as a high-conviction setup near {t.get('entry_range', 'current levels')}."
-        elif score >= 65:
-            action = "MOMENTUM WATCH"
-            takeaway = f"{sym} holds a moderate {score}/100 confluence score; wait for clean pivot confirmation before sizing up."
+        action = self._align_action_verdict(t.get("verdict"))
+        if action == "BUY SETUP":
+            takeaway = f"{sym} scores {score}/100 on the 5-pillar matrix with risk-gated alignment near {t.get('entry_range', 'current levels')}."
+        elif action == "MOMENTUM WATCH":
+            takeaway = f"{sym} holds a {score}/100 confluence score under momentum rules; wait for clean pivot confirmation and respect the {sl_pct}% stop-loss."
         else:
-            action = "WAIT / AVOID"
-            takeaway = f"{sym} scores {score}/100 (below the 65+ institutional threshold); patience is favored until structure improves."
+            takeaway = f"{sym} is gated to {t.get('verdict', 'WAIT / AVOID')} ({score}/100); patience is favored until fundamentals and risk-reward tighten."
 
         return {
             "action_verdict": action,
             "bullish_edge": f"Primary upside target is ₹{t1} (+{t1_pct}%) backed by {t.get('verdict', 'quant')} alignment across trend and institutional pillars.",
-            "key_risk": f"Defined ATR stop-loss sits at ₹{sl} (-{sl_pct}%); {weakest_name} ({weakest_val}/20) is currently the softest pillar.",
+            "key_risk": f"Defined ATR stop-loss sits at ₹{sl} (-{sl_pct}%); {weakest_name} ({weakest_val}/{weakest_max}) is currently the softest pillar.",
             "confluence_takeaway": takeaway,
         }
 
@@ -229,6 +246,8 @@ class LLMQuantAnalyst:
         if not result:
             result = self._deterministic_fallback(telemetry)
             provider_used = "Quant Engine (Deterministic)"
+        else:
+            result["action_verdict"] = self._align_action_verdict(telemetry.get("verdict"))
 
         payload = {
             "symbol": sym,

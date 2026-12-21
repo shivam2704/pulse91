@@ -10,7 +10,7 @@ from typing import Optional
 from ..brokers import broker_engine, autotrader_engine
 from ..quant import confluence_engine
 from ..models import OrderPayload, ExitPayload
-from ..services.auth_service import get_current_user_id
+from ..services.auth_service import get_current_user_id, require_owner_for_live
 
 router = APIRouter(prefix="/api/v1/trade", tags=["Order Execution & Risk"])
 
@@ -119,6 +119,8 @@ def toggle_autotrader(
     """
     if account_id.startswith("GUEST_"):
         raise HTTPException(status_code=401, detail="Sign in required to control Auto-Trader.")
+    if broker_engine.get_portfolio_overview(account_id).get("mode") == "LIVE_DEMAT":
+        require_owner_for_live(account_id)
     active_state = payload.is_active if payload else None
     new_state = autotrader_engine.toggle(active_state, account_id=account_id)
     return {
@@ -137,6 +139,8 @@ def update_autotrader_config(
     """
     if account_id.startswith("GUEST_"):
         raise HTTPException(status_code=401, detail="Sign in required to modify Auto-Trader configuration.")
+    if broker_engine.get_portfolio_overview(account_id).get("mode") == "LIVE_DEMAT":
+        require_owner_for_live(account_id)
     if payload.max_capital_per_trade is not None and payload.max_capital_per_trade < 100:
         raise HTTPException(status_code=400, detail="Max capital per trade must be at least ₹100.")
     if payload.max_open_positions is not None and (payload.max_open_positions < 1 or payload.max_open_positions > 25):
@@ -159,6 +163,8 @@ async def trigger_autotrader_cycle(account_id: str = Depends(get_current_user_id
     """
     if account_id.startswith("GUEST_"):
         raise HTTPException(status_code=401, detail="Sign in required to run Auto-Trader cycles.")
+    if broker_engine.get_portfolio_overview(account_id).get("mode") == "LIVE_DEMAT":
+        require_owner_for_live(account_id)
     events = await autotrader_engine.run_cycle(account_id=account_id)
     return {
         "success": True,

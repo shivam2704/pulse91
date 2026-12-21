@@ -3,6 +3,7 @@ pulse91/backend/routers/scanner_router.py
 API endpoints for On-Demand Index Scanning, Monday 8 AM Scan, and Single-Stock Deep Dive
 """
 
+import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
@@ -10,6 +11,16 @@ from ..quant import index_scanner_engine, confluence_engine
 from ..services import market_data_engine
 
 router = APIRouter(prefix="/api/v1/scan", tags=["Scanner & Confluence Analysis"])
+_SCAN_SEMAPHORE = asyncio.Semaphore(2)
+_SCAN_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _get_scan_lock(key: str) -> asyncio.Lock:
+    lock = _SCAN_LOCKS.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _SCAN_LOCKS[key] = lock
+    return lock
 
 @router.get("/indices")
 def get_available_indices():
@@ -146,7 +157,7 @@ def search_indices_and_stocks(q: str = Query(..., min_length=1, description="Sea
     }
 
 @router.get("/index")
-def scan_index_on_demand(
+async def scan_index_on_demand(
     index_key: str = Query("NIFTY_50", description="Index key, e.g. NIFTY_50, NIFTY_BANK, NIFTY_IT"),
     limit: Optional[int] = Query(None, description="Optional limit to return only Top N stocks (e.g. limit=15)"),
     refresh: bool = False,
@@ -157,19 +168,27 @@ def scan_index_on_demand(
     Cached per trading day in RAM + Supabase unless refresh=True.
     """
     try:
-        data = index_scanner_engine.scan_index(index_key, limit=limit, force_refresh=refresh)
+        async with _get_scan_lock(f"index:{index_key.upper()}"):
+            async with _SCAN_SEMAPHORE:
+                data = await asyncio.to_thread(
+                    index_scanner_engine.scan_index, index_key, limit=limit, force_refresh=refresh
+                )
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/monday-top15")
-def get_monday_weekly_top15(refresh: bool = False):
+async def get_monday_weekly_top15(refresh: bool = False):
     """
     Monday 08:00 AM Master Weekly Scan:
     Returns the Top 15 highest-confluence stock setups for the trading week.
     """
     try:
-        data = index_scanner_engine.run_monday_8am_scan(force_refresh=refresh)
+        async with _get_scan_lock("monday-top15"):
+            async with _SCAN_SEMAPHORE:
+                data = await asyncio.to_thread(
+                    index_scanner_engine.run_monday_8am_scan, force_refresh=refresh
+                )
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

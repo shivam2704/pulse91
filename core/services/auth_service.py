@@ -44,6 +44,28 @@ def verify_guest_id(candidate: Optional[str]) -> Optional[str]:
     return clean if not _IS_PROD else None
 
 
+def is_owner_account(account_id: Optional[str]) -> bool:
+    """
+    Single-owner compliance gate for live broker / live AutoTrader execution.
+    Checked strictly against the JWT-verified account_id (never client headers/metadata).
+    """
+    if not account_id or str(account_id).startswith("GUEST_"):
+        return False
+    owner_id = (os.getenv("OWNER_ACCOUNT_ID") or "").strip()
+    if owner_id:
+        return hmac.compare_digest(str(account_id), owner_id)
+    # Fail closed in production if OWNER_ACCOUNT_ID is not explicitly configured
+    return not _IS_PROD
+
+
+def require_owner_for_live(account_id: Optional[str]) -> None:
+    if not is_owner_account(account_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Live broker execution is restricted to the platform owner account. Other users are limited to Sandbox paper trading.",
+        )
+
+
 async def get_current_user_id(
     request: Request,
     authorization: Optional[str] = Header(None),

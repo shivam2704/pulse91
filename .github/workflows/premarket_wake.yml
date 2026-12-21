@@ -1,0 +1,24 @@
+name: Pre-Market Wake & Watchdog Backup
+
+on:
+  schedule:
+    # 02:50 UTC = 08:20 IST (Mon-Fri) backup wake for Render Free
+    - cron: '50 2 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  wake-pulse91:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Pulse91 Cron Watchdog
+        env:
+          PULSE91_URL: ${{ secrets.PULSE91_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$PULSE91_URL" ]; then
+            echo "PULSE91_URL secret not set; skipping."
+            exit 0
+          fi
+          curl -fsSL -X POST "${PULSE91_URL%/}/api/v1/cron/tick" \
+            -H "X-Cron-Secret: ${CRON_SECRET}" \
+            --max-time 30
