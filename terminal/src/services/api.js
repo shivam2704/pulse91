@@ -41,7 +41,7 @@ export function getOrCreateGuestId() {
   return gid;
 }
 
-async function request(endpoint, options = {}) {
+export async function authFetch(endpoint, options = {}) {
   const url = apiUrl(endpoint);
   const token = await getAccessToken().catch(() => null);
   const guestId = getOrCreateGuestId();
@@ -52,7 +52,11 @@ async function request(endpoint, options = {}) {
     ...(options.headers || {})
   };
 
-  const response = await fetch(url, { credentials: 'include', ...options, headers });
+  return fetch(url, { credentials: 'include', ...options, headers });
+}
+
+async function request(endpoint, options = {}) {
+  const response = await authFetch(endpoint, options);
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ detail: response.statusText }));
     throw new Error(errorData.detail || `HTTP Error ${response.status}: ${response.statusText}`);

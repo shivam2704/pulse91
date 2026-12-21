@@ -106,8 +106,8 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
           vertLine: { color: '#38bdf8', width: 1, style: 2, labelBackgroundColor: '#0284c7' },
           horzLine: { color: '#38bdf8', width: 1, style: 2, labelBackgroundColor: '#0284c7' }
         },
-        width: container.clientWidth || 600,
-        height: 380
+        width: container.clientWidth || 340,
+        height: typeof window !== 'undefined' && window.innerWidth < 640 ? 270 : 380
       });
 
       chartRef.current = chart;
@@ -224,7 +224,10 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
 
       const handleResize = () => {
         if (chartRef.current && container) {
-          chartRef.current.applyOptions({ width: container.clientWidth });
+          chartRef.current.applyOptions({
+            width: container.clientWidth,
+            height: typeof window !== 'undefined' && window.innerWidth < 640 ? 270 : 380
+          });
         }
       };
       window.addEventListener('resize', handleResize);
@@ -503,7 +506,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
   const displayV = hoverData?.volume ?? latestCandle?.volume;
 
   return (
-    <div className="bg-[#090d16] border border-[#1b2336] rounded-xl p-4 my-3">
+    <div className="bg-[#090d16] border border-[#1b2336] rounded-xl p-2.5 sm:p-4 my-3">
       {/* Top Bar: Row 1 (Title + OHLCV), Row 2 (Timeframe + Controls) */}
       <div className="flex flex-col gap-2.5 pb-3 border-b border-[#161f30]">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -530,7 +533,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Timeframe Selector */}
-          <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5">
+          <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 overflow-x-auto no-scrollbar max-w-full">
             {['1m', '3m', '5m', '15m', '1H', 'D', 'W'].map((tf) => (
               <button
                 key={tf}
@@ -627,7 +630,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
             </div>
           </div>
         )}
-        <div ref={chartContainerRef} className="w-full h-[360px]" />
+        <div ref={chartContainerRef} className="w-full h-[270px] sm:h-[360px]" />
       </div>
 
       {/* Clean Legend */}

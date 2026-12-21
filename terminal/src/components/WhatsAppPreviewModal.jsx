@@ -57,8 +57,8 @@ export default function WhatsAppPreviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg shadow-2xl p-6">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export default function WhatsAppPreviewModal({
 
         {/* Dispatch Controls */}
         <div className="mt-4 space-y-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input
               type="text"
               value={phone}

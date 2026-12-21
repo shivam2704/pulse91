@@ -936,6 +936,47 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full min-w-0 max-w-[1850px] mx-auto p-3 sm:px-5 sm:py-3 space-y-3 overflow-x-clip">
+        {/* Mobile NIFTY & Market Pulse Quick Bar (< xl, where Header middle strip is hidden) */}
+        <div className="flex xl:hidden items-center justify-between gap-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => {
+              setChartIndexKey('NIFTY_50');
+              setIsNiftyChartOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c101a] border border-[#1b2336] font-mono min-w-0 cursor-pointer"
+          >
+            <BarChart2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span className="text-gray-400 font-semibold shrink-0">NIFTY</span>
+            {market?.nifty_50 ? (
+              <>
+                <span className="font-bold text-white truncate">
+                  {Number(market.nifty_50).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                </span>
+                <span className={`font-semibold shrink-0 ${(market.nifty_change_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                  {(market.nifty_change_pct ?? 0) >= 0 ? '+' : ''}{market.nifty_change_pct}%
+                </span>
+              </>
+            ) : (
+              <span className="text-gray-500">—</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isBriefOpen;
+              setIsBriefOpen(next);
+              if (next && !marketBrief) fetchMarketBrief(false);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c101a] border border-[#1b2336] text-gray-200 font-semibold shrink-0 cursor-pointer"
+          >
+            <Sparkles className="w-3 h-3 text-blue-400 shrink-0" />
+            <span>{formatHorizon(market?.regime_status || market?.regime || 'Pulse')}</span>
+            <ChevronDown className={`w-3 h-3 text-gray-400 transition-transform ${isBriefOpen ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+
         {/* Expanded AI Market Pulse Drawer (Only visible when toggled from Header) */}
         {isBriefOpen && (
           <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-3.5 space-y-2.5">
@@ -1298,7 +1339,7 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             {isLoadingStock && !selectedStock ? (
-              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5">
+              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5">
                 <div className="flex items-center justify-between pb-4 border-b border-[#1b2336]">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
@@ -1331,7 +1372,7 @@ export default function App() {
                 </div>
 
                 {/* Skeleton Chart Area */}
-                <div className="h-72 rounded-xl bg-[#090d16] border border-[#1b2336] flex flex-col items-center justify-center gap-2.5">
+                <div className="h-56 sm:h-72 rounded-xl bg-[#090d16] border border-[#1b2336] flex flex-col items-center justify-center gap-2.5">
                   <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
                   <span className="text-xs font-mono text-gray-400">
                     Preparing interactive candlestick chart...
@@ -1346,7 +1387,7 @@ export default function App() {
                 </div>
               </div>
             ) : !isLoadingStock && stockLoadError && !selectedStock ? (
-              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-6 shadow-2xl max-w-lg mx-auto space-y-4">
+              <div className="bg-[#0c101a] border border-[#1d263a] rounded-2xl p-4 sm:p-6 shadow-2xl max-w-lg mx-auto space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">

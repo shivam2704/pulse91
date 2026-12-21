@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, MessageSquare, Send, ExternalLink, Bell, Smartphone, CheckCircle2, RefreshCw, Unlink } from 'lucide-react';
-import { api, apiUrl } from '../services/api';
+import { api, authFetch } from '../services/api';
 
 export default function AlertConfigModal({
   isOpen,
@@ -151,7 +151,7 @@ export default function AlertConfigModal({
       if (!phoneNumber.trim()) {
         localStorage.removeItem('pulse91_whatsapp_phone');
         onUpdatePhone('');
-        await fetch(apiUrl('/api/v1/alerts/config'), {
+        await authFetch('/api/v1/alerts/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone_number: '' })
@@ -161,7 +161,7 @@ export default function AlertConfigModal({
         return;
       }
 
-      const res = await fetch(apiUrl('/api/v1/alerts/config'), {
+      const res = await authFetch('/api/v1/alerts/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_number: cleanPhoneFull })
@@ -193,7 +193,7 @@ export default function AlertConfigModal({
     setIsTesting(true);
     setStatusMessage(null);
     try {
-      const res = await fetch(apiUrl('/api/v1/alerts/test'), {
+      const res = await authFetch('/api/v1/alerts/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_number: cleanPhoneFull })
@@ -220,8 +220,8 @@ export default function AlertConfigModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl p-6">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2.5">

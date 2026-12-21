@@ -69,7 +69,7 @@ export default function DematPortfolioModal({
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overscroll-contain">
       <div className="bg-[#0c101a] border border-[#1e2638] rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col">
         {/* Modal Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 border-b border-[#171f30] bg-[#0d1322]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-5 border-b border-[#171f30] bg-[#0d1322]">
           <div className="flex items-center gap-3">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
               isSandbox
@@ -97,7 +97,7 @@ export default function DematPortfolioModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-center">
+          <div className="flex items-center flex-wrap gap-2 self-start sm:self-center">
             {isSandbox ? (
               <>
                 {onResetSandbox && (
@@ -161,7 +161,7 @@ export default function DematPortfolioModal({
           </div>
         </div>
 
-        <div className="p-5 space-y-6">
+        <div className="p-3.5 sm:p-5 space-y-5 sm:space-y-6">
           {/* Portfolio Metric Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-[#101524] border border-[#1b2336] rounded-xl p-3.5 flex flex-col justify-between">

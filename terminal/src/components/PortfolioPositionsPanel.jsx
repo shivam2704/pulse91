@@ -165,7 +165,7 @@ export default function PortfolioPositionsPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             <button
               disabled={isRunningCycle}
               onClick={async () => {
@@ -314,7 +314,7 @@ export default function PortfolioPositionsPanel({
           </div>
 
           <div className="bg-[#121724] border border-[#1b2336] p-3 rounded-lg flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <PhoneCall className={`w-4 h-4 shrink-0 ${tgStatus.linked ? 'text-emerald-400' : 'text-gray-500'}`} />
               <div>
                 <span className="text-[10px] text-gray-400 font-semibold block uppercase">Trade Alert Target</span>
@@ -1156,8 +1156,8 @@ export default function PortfolioPositionsPanel({
 
       {/* 5. Sleek Institutional Exit / Square-Off Confirmation Modal */}
       {exitTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
-          <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-md shadow-2xl p-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+          <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
             {/* Header */}
             <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
               <div className="flex items-center gap-2.5">

@@ -129,8 +129,8 @@ export default function ConnectBrokerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#1e2638] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl p-6">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+      <div className="bg-[#0c101a] border border-[#1e2638] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2">

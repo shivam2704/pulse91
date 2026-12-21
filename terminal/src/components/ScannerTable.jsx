@@ -498,7 +498,7 @@ export default function ScannerTable({
             )}
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
             <span className="hidden lg:inline-flex items-center px-2 py-1 rounded-md bg-[#131a29] border border-[#20293d] text-[11px] font-mono text-gray-300">
               Target R:R <strong className="ml-1 text-white">1:2.0</strong>
             </span>
@@ -621,23 +621,25 @@ export default function ScannerTable({
                   <Badge variant={getVerdictVariant(stock.verdict)}>{formatVerdict(stock.verdict)}</Badge>
                 </div>
 
-                <div className="mt-2.5 bg-[#090d16] border border-[#192236] rounded-lg p-2 grid grid-cols-3 gap-2 text-[11px]">
-                  <div className="min-w-0">
-                    <div className="text-gray-500 text-[10px]">Buy Zone</div>
-                    <div className="font-mono text-gray-300 truncate">
+                <div className="mt-2.5 bg-[#090d16] border border-[#192236] rounded-lg p-2.5 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-500 text-[10px] shrink-0">Buy Zone</span>
+                    <span className="font-mono text-gray-200 font-medium text-right">
                       {formatBuyZone(stock.trade_plan?.entry_range, stock.ltp)}
-                    </div>
+                    </span>
                   </div>
-                  <div className="text-right min-w-0">
-                    <div className="text-gray-500 text-[10px]">Stop-Loss</div>
-                    <div className="font-mono text-red-400 font-semibold truncate">
-                      {formatINR(slPrice)} <span className="text-[9px] text-gray-400">(-{slPct.toFixed(1)}%)</span>
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-[#182134]">
+                    <div className="min-w-0">
+                      <div className="text-gray-500 text-[10px]">Stop-Loss</div>
+                      <div className="font-mono text-red-400 font-semibold">
+                        {formatINR(slPrice)} <span className="text-[9px] text-gray-400">(-{slPct.toFixed(1)}%)</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right min-w-0">
-                    <div className="text-gray-500 text-[10px]">Target 1</div>
-                    <div className="font-mono text-emerald-400 font-semibold truncate">
-                      {formatINR(target1Price)} <span className="text-[9px] text-gray-400">(+{target1Pct.toFixed(1)}%)</span>
+                    <div className="text-right min-w-0">
+                      <div className="text-gray-500 text-[10px]">Target 1</div>
+                      <div className="font-mono text-emerald-400 font-semibold">
+                        {formatINR(target1Price)} <span className="text-[9px] text-gray-400">(+{target1Pct.toFixed(1)}%)</span>
+                      </div>
                     </div>
                   </div>
                 </div>

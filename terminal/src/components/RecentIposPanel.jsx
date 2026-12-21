@@ -299,22 +299,22 @@ export default function RecentIposPanel({
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-[#161d2d] text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5 border-t border-[#161d2d] text-xs">
                   <div>
                     <span className="text-[10px] text-gray-500 block">Price Band</span>
                     <span className="font-mono font-bold text-white">{item.price_band}</span>
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right">
                     <span className="text-[10px] text-gray-500 block">Offer Dates</span>
                     <span className="font-mono text-gray-300 inline-flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-gray-500" />
+                      <Calendar className="w-3 h-3 text-gray-500 shrink-0" />
                       {item.start_date} – {item.end_date}
                     </span>
                   </div>
                 </div>
 
-                <div className="text-[10px] text-gray-400 font-mono flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div className="text-[10px] text-gray-400 font-mono flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span>{item.issue_type}</span>
                     {ipoSubTab === 'OPEN' && item.demand_verdict && (
                       <span className={`px-2 py-0.5 rounded font-semibold uppercase ${

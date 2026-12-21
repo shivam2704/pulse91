@@ -18,7 +18,7 @@ export default function InfoTooltip({ text, align = 'center', side = 'top' }) {
   const updatePosition = () => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const width = 240;
+    const width = Math.min(240, window.innerWidth - 24);
     const margin = 12;
 
     const resolvedSide = side === 'bottom' || rect.top < 110 ? 'bottom' : 'top';

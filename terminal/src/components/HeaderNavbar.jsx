@@ -26,19 +26,19 @@ export default function HeaderNavbar({
 
   return (
     <>
-    <header className="bg-[#0b0f19] border-b border-[#1b2336] fixed top-0 left-0 right-0 z-40 h-[50px] px-2.5 sm:px-4 flex items-center select-none w-full max-w-full overflow-x-clip">
-      <div className="w-full min-w-0 flex items-center justify-between gap-2">
+    <header className="bg-[#0b0f19] border-b border-[#1b2336] fixed top-0 left-0 right-0 z-40 h-[50px] px-2 sm:px-4 flex items-center select-none w-full max-w-full overflow-x-clip">
+      <div className="w-full min-w-0 flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Brand & Market Session Status */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#0d1422] border border-emerald-500/40 flex items-center justify-center shadow-sm shadow-emerald-500/10">
-              <svg className="w-4 h-4" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[#0d1422] border border-emerald-500/40 flex items-center justify-center shadow-sm shadow-emerald-500/10 shrink-0">
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 64 64" fill="none" aria-hidden="true">
                 <path d="M8 38H18L24 23L31 46L39 17L45 32H56" stroke="#34d399" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round"/>
                 <circle cx="56" cy="32" r="4" fill="#10b981"/>
               </svg>
             </div>
             <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="font-bold text-sm sm:text-base text-white tracking-tight">PULSE91</span>
+              <span className="font-bold text-xs sm:text-base text-white tracking-tight">PULSE91</span>
               <span className="hidden sm:inline-block text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded bg-[#1e2638] text-gray-400">
                 Quant
               </span>
@@ -189,7 +189,7 @@ export default function HeaderNavbar({
         </div>
 
         {/* Right Section: Theme, Alerts, Demat, Mode & User Authentication */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap ml-auto">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 whitespace-nowrap ml-auto">
           {/* Theme Toggle */}
           {onToggleTheme && (
             <button
@@ -227,31 +227,32 @@ export default function HeaderNavbar({
           {demat ? (
             <button
               onClick={() => onOpenConnectBroker?.()}
-              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+              aria-label={isSandbox ? 'Sandbox Mode — Click to connect live broker' : 'Live Demat Connected'}
+              className={`flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 isSandbox
                   ? 'bg-amber-500/10 border-amber-500/40 text-amber-400 hover:bg-amber-500/20'
                   : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/20'
               }`}
               title={isSandbox ? 'Sandbox Paper Mode (Virtual Capital) — Click to switch or connect a live SEBI broker' : 'Live Demat Connected — Click to manage'}
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isSandbox ? 'Sandbox' : `Live (${demat.broker || 'Groww'})`}</span>
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isSandbox ? 'Sandbox' : `Live (${demat.broker || 'Groww'})`}</span>
             </button>
           ) : (
-            <div className="w-16 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
+            <div className="w-7 sm:w-16 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
           )}
 
           {/* Demat Portfolio Pill */}
           {demat ? (
             <button
               onClick={onOpenDemat}
-              className="flex items-center gap-1.5 sm:gap-2 bg-[#141a29] hover:bg-[#1a2336] border border-[#222b40] px-2 sm:px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 sm:gap-2 bg-[#141a29] hover:bg-[#1a2336] border border-[#222b40] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               title={`Net Worth: ₹${Number(demat.account_net_worth || demat.net_worth || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Available Cash: ₹${Number(demat.available_cash || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} | Invested: ₹${Number(demat.invested_value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} — Click for full breakdown`}
             >
-              <Wallet className="w-3.5 h-3.5 text-gray-400" />
+              <Wallet className="w-3.5 h-3.5 text-gray-400 shrink-0" />
               <div className="flex items-center gap-1 font-mono">
                 <span className="text-[11px] text-gray-400 hidden sm:inline">Demat:</span>
-                <span className="font-bold text-white text-xs">
+                <span className="font-bold text-white text-[11px] sm:text-xs">
                   ₹{Math.round(demat.account_net_worth || demat.net_worth || 0).toLocaleString('en-IN')}
                 </span>
                 <span className={`hidden 2xl:inline text-[11px] font-medium ${
@@ -262,13 +263,14 @@ export default function HeaderNavbar({
               </div>
             </button>
           ) : (
-            <div className="w-24 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
+            <div className="w-16 sm:w-24 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
           )}
 
           {/* User Authentication Pill */}
           <button
             onClick={onOpenAuthModal}
-            className={`p91-interactive flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs transition-all whitespace-nowrap shrink-0 ml-0.5 sm:ml-1 cursor-pointer ${
+            aria-label={currentUser ? `Signed in as ${currentUser.email}` : 'Sign In'}
+            className={`p91-interactive flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border text-xs transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               currentUser
                 ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-mono'
                 : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white font-semibold shadow-sm'

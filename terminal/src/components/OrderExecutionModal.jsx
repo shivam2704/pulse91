@@ -145,8 +145,8 @@ export default function OrderExecutionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg shadow-2xl p-6">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2.5">
@@ -187,7 +187,7 @@ export default function OrderExecutionModal({
           <div className="mt-4 space-y-4 text-xs">
             {/* Status card */}
             <div className="p-3.5 bg-emerald-950/20 border border-emerald-500/30 rounded-xl space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-emerald-400 font-bold flex items-center gap-1.5 text-xs">
                   <CheckCircle2 className="w-4 h-4" />
                   STATUS: 100% FILLED (SANDBOX DEMAT)
@@ -313,7 +313,7 @@ export default function OrderExecutionModal({
             </div>
 
             {/* 2. Quantity & Capital Calculator */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-gray-400 font-semibold block mb-1.5">Quantity (Shares)</label>
                 <input
@@ -344,7 +344,7 @@ export default function OrderExecutionModal({
             </div>
 
             {/* Quick Quantity Presets */}
-            <div className="flex items-center gap-1.5 -mt-2">
+            <div className="flex items-center flex-wrap gap-1.5 -mt-2">
               <span className="text-[10px] text-gray-500 font-semibold uppercase">Presets:</span>
               {[5, 10, 25, 50, 100].map((preset) => (
                 <button
@@ -364,7 +364,7 @@ export default function OrderExecutionModal({
 
             {/* 3. Institutional Trade Plan & GTT Stop-Loss / Target */}
             <div className="border border-[#1b2336] rounded-xl p-3 bg-[#0d121c] space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-blue-400" />
                   <span className="font-bold text-gray-200">Institutional Risk Protection (GTT OCO)</span>
@@ -387,7 +387,7 @@ export default function OrderExecutionModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {/* Stop-Loss Input Card */}
                   <div className="bg-[#090d15] p-2.5 rounded-lg border border-rose-500/20 space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-gray-400 text-[11px] flex items-center gap-1">
                         <TrendingDown className="w-3 h-3 text-rose-400" /> Stop-Loss
                       </span>
@@ -417,7 +417,7 @@ export default function OrderExecutionModal({
 
                   {/* Target 1 Input Card */}
                   <div className="bg-[#090d15] p-2.5 rounded-lg border border-emerald-500/20 space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-gray-400 text-[11px] flex items-center gap-1">
                         <TrendingUp className="w-3 h-3 text-emerald-400" /> Target 1
                       </span>
@@ -465,7 +465,7 @@ export default function OrderExecutionModal({
             )}
 
             {/* 4. Order Execution Summary & Confirmation */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#1b2336] text-xs">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-[#1b2336] text-xs">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-gray-400">Total Investment:</span>
