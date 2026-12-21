@@ -557,7 +557,7 @@ export default function App() {
     setActiveMainTab('INDEX_SCAN');
     try {
       const res = await fetch(
-        `/api/v1/scan/index?index_key=${encodeURIComponent(indexKey)}${refresh ? '&refresh=true' : ''}`,
+        apiUrl(`/api/v1/scan/index?index_key=${encodeURIComponent(indexKey)}${refresh ? '&refresh=true' : ''}`),
         { signal: controller.signal }
       );
       if (res.ok) {
