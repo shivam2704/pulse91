@@ -6,7 +6,20 @@
 
 import { getAccessToken } from './supabaseAuth';
 
-const BASE_URL = '';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path) {
+  return `${API_BASE_URL}${path}`;
+}
+
+export function getWsUrl() {
+  if (API_BASE_URL) {
+    return `${API_BASE_URL.replace(/^http/, 'ws')}/ws`;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = window.location.hostname === 'localhost' ? 'localhost:8000' : window.location.host;
+  return `${protocol}//${host}/ws`;
+}
 
 function getCookie(name) {
   if (typeof document === 'undefined') return null;
@@ -29,7 +42,7 @@ export function getOrCreateGuestId() {
 }
 
 async function request(endpoint, options = {}) {
-  const url = `${BASE_URL}${endpoint}`;
+  const url = apiUrl(endpoint);
   const token = await getAccessToken().catch(() => null);
   const guestId = getOrCreateGuestId();
 
@@ -39,7 +52,7 @@ async function request(endpoint, options = {}) {
     ...(options.headers || {})
   };
 
-  const response = await fetch(url, { ...options, headers });
+  const response = await fetch(url, { credentials: 'include', ...options, headers });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ detail: response.statusText }));
     throw new Error(errorData.detail || `HTTP Error ${response.status}: ${response.statusText}`);

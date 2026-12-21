@@ -181,7 +181,7 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
             value=guest_id,
             max_age=1800,
             path="/",
-            samesite="lax",
+            samesite="none" if _is_prod else "lax",
             httponly=True,
             secure=_is_prod,
         )

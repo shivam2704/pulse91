@@ -23,7 +23,7 @@ import {
   touchActivity,
   isSessionExpiredByInactivity
 } from './services/supabaseAuth';
-import { api } from './services/api';
+import { api, apiUrl, getWsUrl } from './services/api';
 import { formatINR, formatBuyZone, formatHorizon } from './utils/formatters';
 import { Layers, ArrowUpRight, TrendingUp, Calendar, Zap, RefreshCw, BarChart2, Columns, Rows, Eye, Briefcase, ShoppingCart, CheckCircle2, Sparkles, ChevronDown, ChevronUp, Rocket, Star, Sun, Moon, Command as CommandIcon, Loader2, X, AlertCircle } from 'lucide-react';
 
@@ -319,8 +319,6 @@ export default function App() {
     fetchAutotraderStatus();
 
     // Connect WebSocket (Pure Market Ticker & Regime Broadcast) with exponential backoff reconnect
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.hostname === 'localhost' ? 'localhost:8000' : window.location.host;
     let ws = null;
     let reconnectTimer = null;
     let isUnmounted = false;
@@ -329,7 +327,7 @@ export default function App() {
     const connectWs = () => {
       if (isUnmounted) return;
       try {
-        ws = new WebSocket(`${protocol}//${host}/ws`);
+        ws = new WebSocket(getWsUrl());
         ws.onopen = () => {
           retryDelay = 2000;
         };
@@ -380,7 +378,7 @@ export default function App() {
 
   const fetchMarketRegime = async () => {
     try {
-      const res = await fetch('/api/v1/scan/regime');
+      const res = await fetch(apiUrl('/api/v1/scan/regime'));
       if (res.ok) {
         const json = await res.json();
         if (json.market) {
@@ -491,7 +489,7 @@ export default function App() {
   const fetchMondayScan = async (refresh = false) => {
     setIsRefreshingMonday(true);
     try {
-      const res = await fetch(`/api/v1/scan/monday-top15?refresh=${refresh}`);
+      const res = await fetch(apiUrl(`/api/v1/scan/monday-top15?refresh=${refresh}`));
       if (res.ok) {
         const json = await res.json();
         setMondayData(json);
@@ -520,7 +518,7 @@ export default function App() {
       setIsDeepDiveModalOpen(true);
     }
     try {
-      const res = await fetch(`/api/v1/scan/stock/${encodeURIComponent(cleanSym)}`, { signal: controller.signal });
+      const res = await fetch(apiUrl(`/api/v1/scan/stock/${encodeURIComponent(cleanSym)}`), { signal: controller.signal });
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
@@ -677,7 +675,7 @@ export default function App() {
       setLoadingStockSymbol(query);
       setIsLoadingStock(true);
       setIsDeepDiveModalOpen(true);
-      fetch(`/api/v1/scan/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+      fetch(apiUrl(`/api/v1/scan/search?q=${encodeURIComponent(query)}`), { signal: controller.signal })
         .then((r) => r.json())
         .then((data) => {
           const topSym = data?.stocks?.[0]?.symbol;

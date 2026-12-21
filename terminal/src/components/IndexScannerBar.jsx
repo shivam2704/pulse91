@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Play, Layers, X, TrendingUp, ArrowRight, Loader2, ChevronDown } from 'lucide-react';
+import { apiUrl } from '../services/api';
 
 const PRIMARY_INDICES = [
   { key: 'NIFTY_50', label: 'Nifty 50' },
@@ -68,7 +69,7 @@ export default function IndexScannerBar({
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`, {
+        const res = await fetch(apiUrl(`/api/v1/scan/search?q=${encodeURIComponent(q)}`), {
           signal: controller.signal,
         });
         if (!cancelled && res.ok) {

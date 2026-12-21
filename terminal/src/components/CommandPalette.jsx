@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Command } from 'cmdk';
+import { apiUrl } from '../services/api';
 import {
   Search,
   TrendingUp,
@@ -77,7 +78,7 @@ export default function CommandPalette({
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/v1/scan/search?q=${encodeURIComponent(q)}`, {
+        const res = await fetch(apiUrl(`/api/v1/scan/search?q=${encodeURIComponent(q)}`), {
           signal: controller.signal,
         });
         if (!cancelled && res.ok) {

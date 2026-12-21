@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, ShieldCheck, AlertTriangle, Calculator, ArrowRight, TrendingUp, TrendingDown, Percent, Info, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, apiUrl } from '../services/api';
 import InfoTooltip from './InfoTooltip';
 
 export default function OrderExecutionModal({
@@ -52,7 +52,7 @@ export default function OrderExecutionModal({
     setUpcomingEvents([]);
 
     setIsFetchingLivePrice(true);
-    fetch(`/api/v1/scan/stock/${stock.symbol}`, { signal: controller.signal })
+    fetch(apiUrl(`/api/v1/scan/stock/${stock.symbol}`), { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!cancelled && json?.data?.ltp > 0) {

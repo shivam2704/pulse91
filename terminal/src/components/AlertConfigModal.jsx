@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, MessageSquare, Send, ExternalLink, Bell, Smartphone, CheckCircle2, RefreshCw, Unlink } from 'lucide-react';
-import { api } from '../services/api';
+import { api, apiUrl } from '../services/api';
 
 export default function AlertConfigModal({
   isOpen,
@@ -151,7 +151,7 @@ export default function AlertConfigModal({
       if (!phoneNumber.trim()) {
         localStorage.removeItem('pulse91_whatsapp_phone');
         onUpdatePhone('');
-        await fetch('/api/v1/alerts/config', {
+        await fetch(apiUrl('/api/v1/alerts/config'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone_number: '' })
@@ -161,7 +161,7 @@ export default function AlertConfigModal({
         return;
       }
 
-      const res = await fetch('/api/v1/alerts/config', {
+      const res = await fetch(apiUrl('/api/v1/alerts/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_number: cleanPhoneFull })
@@ -193,7 +193,7 @@ export default function AlertConfigModal({
     setIsTesting(true);
     setStatusMessage(null);
     try {
-      const res = await fetch('/api/v1/alerts/test', {
+      const res = await fetch(apiUrl('/api/v1/alerts/test'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_number: cleanPhoneFull })

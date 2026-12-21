@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts';
 import { BarChart2, RefreshCw, Eye, EyeOff, RotateCcw, BookOpen } from 'lucide-react';
+import { apiUrl } from '../services/api';
 
 export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, showOrderBook, onToggleOrderBook }) {
   const chartContainerRef = useRef(null);
@@ -33,7 +34,7 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
     let isMounted = true;
     setLoading(true);
 
-    fetch(`/api/v1/scan/candles/${symbol}?timeframe=${timeframe}`, { signal: controller.signal })
+    fetch(apiUrl(`/api/v1/scan/candles/${symbol}?timeframe=${timeframe}`), { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
       .then((data) => {
         if (isMounted && data.success && data.candles) {
