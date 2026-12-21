@@ -322,8 +322,11 @@ def explain_stock_confluence(symbol: str, refresh: bool = False):
     try:
         from ..services import llm_service
         evaluation = confluence_engine.evaluate_stock(symbol)
-        explanation = llm_service.explain_stock_setup(evaluation, force_refresh=refresh)
-        return {"success": True, **explanation}
+        news_sentiment = market_data_engine.get_stock_news_sentiment(symbol)
+        explanation = llm_service.explain_stock_setup(
+            evaluation, force_refresh=refresh, news_sentiment=news_sentiment
+        )
+        return {"success": True, "news_sentiment": news_sentiment, **explanation}
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
     except Exception as e:

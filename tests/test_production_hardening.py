@@ -242,3 +242,29 @@ def test_regime_aware_beta_and_no_synthetic_pcr():
     assert p5_na_score == 7.5
     assert p5_na_details.get("fundamentals_unavailable") is True
 
+
+def test_news_sentiment_and_tradingagents_prompt():
+    from unittest.mock import patch, MagicMock
+    from core.services.market_data import market_data_engine
+    from core.services.llm_service import llm_service as svc
+
+    rss_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item><title>Reliance Industries profit surge beats estimates on retail growth</title></item>
+      <item><title>Reliance announces record expansion plan</title></item>
+    </channel></rss>"""
+    mock_resp = MagicMock(status_code=200, text=rss_xml)
+    with patch("httpx.Client") as mock_client, patch.object(
+        market_data_engine, "get_corporate_events", return_value={"events": [], "has_high_risk": False}
+    ):
+        mock_client.return_value.__enter__.return_value.get.return_value = mock_resp
+        market_data_engine._news_cache = {}
+        ns = market_data_engine.get_stock_news_sentiment("RELIANCE")
+
+    assert ns["sentiment_label"] == "BULLISH"
+    assert ns["headline_count"] == 2
+    telemetry = svc._build_public_telemetry({"symbol": "RELIANCE", "verdict": "STRONG BUY"}, news_sentiment=ns)
+    assert "news_sentiment" in telemetry
+    prompt = svc._build_prompt(telemetry)
+    assert "Bull Researcher" in prompt and "Bear Researcher" in prompt
+

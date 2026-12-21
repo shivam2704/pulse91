@@ -32,7 +32,7 @@ class LLMQuantAnalyst:
         self._market_brief_cache: Optional[Dict[str, Any]] = None
         self._ipo_analysis_cache: Dict[str, Dict[str, Any]] = {}
 
-    def _build_public_telemetry(self, evaluation: Dict[str, Any]) -> Dict[str, Any]:
+    def _build_public_telemetry(self, evaluation: Dict[str, Any], news_sentiment: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
         Sanitizes input to strictly public market & 5-pillar quant telemetry.
         Guarantees zero user/Demat/financial data ever enters an LLM prompt.
@@ -41,7 +41,7 @@ class LLMQuantAnalyst:
         trade_plan = evaluation.get("trade_plan") or {}
         vcp = evaluation.get("minervini_vcp") or {}
 
-        return {
+        telemetry = {
             "symbol": evaluation.get("symbol"),
             "company_name": evaluation.get("company_name"),
             "sector": evaluation.get("sector"),
@@ -64,6 +64,14 @@ class LLMQuantAnalyst:
             "target_1_price": trade_plan.get("target_1_price"),
             "target_1_pct": trade_plan.get("target_1_pct"),
         }
+        if news_sentiment:
+            telemetry["news_sentiment"] = {
+                "sentiment_label": news_sentiment.get("sentiment_label"),
+                "headlines": news_sentiment.get("headlines") or [],
+                "upcoming_high_risk_event": news_sentiment.get("upcoming_high_risk_event", False),
+                "upcoming_events": news_sentiment.get("upcoming_events") or [],
+            }
+        return telemetry
 
     @staticmethod
     def _align_action_verdict(quant_verdict: Optional[str]) -> str:
@@ -80,17 +88,18 @@ class LLMQuantAnalyst:
     def _build_prompt(self, telemetry: Dict[str, Any]) -> str:
         aligned_verdict = self._align_action_verdict(telemetry.get("verdict"))
         return (
-            "You are an institutional Indian equity quant analyst for Pulse91. "
-            "Explain the public NSE stock telemetry below. The deterministic quant verdict is authoritative; "
-            f'you MUST set "action_verdict" to "{aligned_verdict}" so the narrative stays aligned with the quant engine, '
-            "while candidly highlighting any weak pillar or wide stop-loss in key_risk.\n\n"
+            "You are Pulse91's TradingAgents-style Multi-Specialist Equity Desk (Technical Analyst, Fundamental/News Analyst, "
+            "Bull vs. Bear Researchers, and Risk Manager). Synthesize the public NSE stock telemetry and news sentiment below.\n"
+            "The deterministic quant verdict is authoritative; you MUST set \"action_verdict\" to "
+            f'"{aligned_verdict}" so the thesis stays aligned with the risk-gated quant engine, '
+            "while candidly weighing the Bull case against the Bear case (weak pillars, wide stop-loss, divergence_warning, or negative news/event risk).\n\n"
             f"Telemetry JSON:\n{json.dumps(telemetry, indent=2)}\n\n"
             "Respond ONLY with valid JSON (no markdown fences) containing these exact 4 keys:\n"
             '{\n'
             f'  "action_verdict": "{aligned_verdict}",\n'
-            '  "bullish_edge": "1 concise sentence citing specific score/VCP/target edge",\n'
-            '  "key_risk": "1 concise sentence citing stop-loss risk, extension, or weak pillar",\n'
-            '  "confluence_takeaway": "1 concise actionable sentence summarizing the setup aligned with the quant verdict"\n'
+            '  "bullish_edge": "Bull Researcher: 1 concise sentence citing specific score/VCP/target or positive news edge",\n'
+            '  "key_risk": "Bear Researcher: 1 concise sentence citing stop-loss risk, divergence, weak pillar, or news/event risk",\n'
+            '  "confluence_takeaway": "Risk Manager: 1 concise actionable sentence reconciling Bull vs Bear aligned with the quant verdict"\n'
             '}'
         )
 
@@ -182,9 +191,14 @@ class LLMQuantAnalyst:
             "confluence_takeaway": takeaway,
         }
 
-    def explain_stock_setup(self, evaluation: Dict[str, Any], force_refresh: bool = False) -> Dict[str, Any]:
+    def explain_stock_setup(
+        self,
+        evaluation: Dict[str, Any],
+        force_refresh: bool = False,
+        news_sentiment: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
-        Generates a structured Buy-vs-Wait thesis strictly from public stock telemetry.
+        Generates a structured Buy-vs-Wait thesis strictly from public stock telemetry & news sentiment.
         """
         sym = str(evaluation.get("symbol") or "").upper()
         now = time.time()
@@ -194,7 +208,7 @@ class LLMQuantAnalyst:
             if now - cached["timestamp"] < CACHE_TTL_SECONDS:
                 return {**cached["data"], "cached": True}
 
-        telemetry = self._build_public_telemetry(evaluation)
+        telemetry = self._build_public_telemetry(evaluation, news_sentiment=news_sentiment)
         prompt = self._build_prompt(telemetry)
 
         result: Optional[Dict[str, str]] = None

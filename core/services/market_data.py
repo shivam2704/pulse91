@@ -1045,5 +1045,60 @@ class MarketDataEngine:
         cache[sym] = {"_ts": now, "data": result}
         return result
 
+    def get_stock_news_sentiment(self, symbol: str) -> Dict[str, Any]:
+        """
+        Fetches recent public headlines from Yahoo Finance RSS for {symbol}.NS
+        and merges upcoming NSE event risk (1h bounded cache, fail-open).
+        """
+        import xml.etree.ElementTree as ET
+
+        sym = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
+        cache = getattr(self, "_news_cache", None)
+        if cache is None:
+            cache = {}
+            self._news_cache = cache
+
+        now = time.time()
+        cached = cache.get(sym)
+        if cached and (now - cached["_ts"]) < 3600:
+            return cached["data"]
+
+        pos_words = ("surge", "rally", "profit", "beat", "growth", "upgrade", "win", "order", "record", "expansion", "buyback", "dividend", "high")
+        neg_words = ("fall", "drop", "loss", "miss", "downgrade", "probe", "penalty", "fraud", "debt", "weak", "cut", "slump", "warning", "lawsuit")
+
+        headlines: List[str] = []
+        polarity_score = 0
+        try:
+            url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={sym}.NS&region=IN&lang=en-IN"
+            with httpx.Client(headers={"User-Agent": "Mozilla/5.0"}, timeout=3.0, follow_redirects=True) as client:
+                r = client.get(url)
+                if r.status_code == 200 and r.text.strip().startswith("<"):
+                    root = ET.fromstring(r.text)
+                    for item in root.findall(".//item")[:5]:
+                        title = (item.findtext("title") or "").strip()
+                        if title:
+                            headlines.append(title[:160])
+                            tl = title.lower()
+                            polarity_score += sum(1 for w in pos_words if w in tl)
+                            polarity_score -= sum(1 for w in neg_words if w in tl)
+        except Exception:
+            pass
+
+        sentiment_label = "BULLISH" if polarity_score >= 2 else ("BEARISH" if polarity_score <= -2 else "NEUTRAL")
+        events_info = self.get_corporate_events(sym)
+        result = {
+            "symbol": sym,
+            "sentiment_label": sentiment_label,
+            "polarity_score": polarity_score,
+            "headline_count": len(headlines),
+            "headlines": headlines[:3],
+            "upcoming_high_risk_event": bool(events_info.get("has_high_risk")),
+            "upcoming_events": [e.get("title") for e in (events_info.get("events") or [])[:2]],
+        }
+        if len(cache) >= 300:
+            cache.pop(next(iter(cache)), None)
+        cache[sym] = {"_ts": now, "data": result}
+        return result
+
 # Global singleton
 market_data_engine = MarketDataEngine()
