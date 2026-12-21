@@ -98,9 +98,16 @@ async def lifespan(_app: FastAPI):
     _worker_tasks["autotrader"] = asyncio.create_task(autotrader_background_worker())
     _worker_tasks["watchlist"] = asyncio.create_task(watchlist_alert_worker())
     _worker_tasks["broadcaster"] = asyncio.create_task(market_broadcaster_worker())
+    async def _delayed_startup_warm():
+        await asyncio.sleep(5.0)
+        await asyncio.gather(
+            asyncio.to_thread(market_data_engine.sync_live_indices),
+            asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache),
+            return_exceptions=True,
+        )
+
     tasks = [
-        asyncio.create_task(asyncio.to_thread(market_data_engine.sync_live_indices)),
-        asyncio.create_task(asyncio.to_thread(ipo_tracker_service.warm_full_1y_cache)),
+        asyncio.create_task(_delayed_startup_warm()),
         *_worker_tasks.values(),
     ]
     try:
@@ -207,13 +214,20 @@ _health_cache: dict[str, object] = {"ts": 0.0, "unreconciled": 0, "regime": None
 async def health_check():
     now_ts = time.time()
     if (now_ts - float(_health_cache["ts"])) > 15.0 or _health_cache["regime"] is None:
-        regime, unreconciled = await asyncio.gather(
-            asyncio.to_thread(market_data_engine.get_market_regime),
-            asyncio.to_thread(broker_engine.count_unreconciled_orders),
-        )
-        _health_cache["ts"] = now_ts
-        _health_cache["regime"] = regime
-        _health_cache["unreconciled"] = unreconciled
+        try:
+            regime, unreconciled = await asyncio.wait_for(
+                asyncio.gather(
+                    asyncio.to_thread(market_data_engine.get_market_regime),
+                    asyncio.to_thread(broker_engine.count_unreconciled_orders),
+                ),
+                timeout=2.0,
+            )
+            _health_cache["ts"] = now_ts
+            _health_cache["regime"] = regime
+            _health_cache["unreconciled"] = unreconciled
+        except asyncio.TimeoutError:
+            regime = _health_cache["regime"] or {"nifty_ltp": None, "regime_status": "WARMING"}
+            unreconciled = _health_cache["unreconciled"]
     else:
         regime = _health_cache["regime"]
         unreconciled = _health_cache["unreconciled"]
