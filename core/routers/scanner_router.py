@@ -211,15 +211,12 @@ async def get_recent_ipos(
 ):
     """
     Recent NSE IPOs (up to last 1 year from today):
-    Fetches official NSE EQ listings within `days` and runs 5-Pillar Confluence scoring.
+    Always non-blocking: returns cached weekly 1Y evaluation sliced by `days`,
+    and triggers a background scan when `refresh=True` or a new Monday week begins.
     """
     try:
         from ..services.ipo_service import ipo_tracker_service
-        async with _get_scan_lock(f"ipos:{days}:{limit}"):
-            async with _SCAN_SEMAPHORE:
-                data = await asyncio.to_thread(
-                    ipo_tracker_service.scan_recent_ipos, days=days, limit=limit, force_refresh=refresh
-                )
+        data = ipo_tracker_service.get_recent_ipos_snapshot(days=days, limit=limit, force_refresh=refresh)
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"IPO scan failed: {str(e)}")

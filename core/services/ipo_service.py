@@ -9,6 +9,7 @@ import io
 import time
 import datetime
 import logging
+import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
@@ -31,11 +32,28 @@ _SCAN_TTL_SECS = 15 * 60
 
 
 class IPOTrackerService:
+    _WEEKLY_CACHE_KEY = "ipo_weekly_1y_cache"
+
     def __init__(self):
         self._core_symbols = set(market_data_engine.stock_meta.keys())
         self._master_cache: List[Dict[str, Any]] = []
         self._master_fetched_at: float = 0.0
         self._scan_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
+        self._weekly_1y_cache: Optional[Dict[str, Any]] = None
+        self._refresh_lock = threading.Lock()
+        self._refresh_in_progress: bool = False
+        self._refresh_started_at: Optional[str] = None
+
+    @staticmethod
+    def _current_week_monday() -> str:
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        today = datetime.datetime.now(ist_tz).date()
+        return (today - datetime.timedelta(days=today.weekday())).isoformat()
+
+    @staticmethod
+    def _now_ist_str() -> str:
+        ist_tz = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        return datetime.datetime.now(ist_tz).strftime("%Y-%m-%d %H:%M:%S IST")
 
     def fetch_recent_listings(self, days: int = 365, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Fetches NSE EQ equities listed within the last `days` days (newest first)."""
@@ -121,9 +139,15 @@ class IPOTrackerService:
                 # Yield GIL briefly so Uvicorn's /api/v1/health stays responsive on 0.1 vCPU
                 time.sleep(0.05)
 
-        symbols = [item["symbol"] for item in target_items]
-        evaluated = [r for r in (_eval_one(s) for s in symbols) if r is not None]
         import gc
+        symbols = [item["symbol"] for item in target_items]
+        evaluated: List[Dict[str, Any]] = []
+        for idx, sym in enumerate(symbols):
+            res = _eval_one(sym)
+            if res is not None:
+                evaluated.append(res)
+            if (idx + 1) % 25 == 0:
+                gc.collect()
         gc.collect()
         evaluated.sort(key=lambda x: x["confluence_score"], reverse=True)
         return evaluated
@@ -138,110 +162,191 @@ class IPOTrackerService:
         self._full_1y_ts = time.time()
         logger.info(f"IPO full 1Y cache warmed: evaluated {len(evaluated)} / {len(all_recent)} listings.")
 
-    def scan_recent_ipos(self, days: int = 365, limit: int = 45, force_refresh: bool = False) -> Dict[str, Any]:
-        """
-        Returns Top IPOs (`score >= 65.0`) within `days` using bounded L1 RAM + L2 Supabase cache
-        so Render Free (512 MB RAM / 0.1 vCPU) never OOMs or times out.
-        """
-        now = time.time()
-        cache_key = f"{days}:{limit}"
-        l2_key = f"ipo_scan:{days}:{limit}"
+    def _load_weekly_cache(self) -> Optional[Dict[str, Any]]:
+        """Loads the weekly 1Y IPO evaluation from RAM or Supabase L2 cache (even if from an older week)."""
+        if isinstance(self._weekly_1y_cache, dict) and self._weekly_1y_cache.get("all_evaluated") is not None:
+            return self._weekly_1y_cache
+        try:
+            from .supabase_service import supabase_service
+            if supabase_service.is_active:
+                l2 = supabase_service.get_market_cache(self._WEEKLY_CACHE_KEY, max_age_secs=30 * 86400)
+                if isinstance(l2, dict) and l2.get("all_evaluated") is not None:
+                    self._weekly_1y_cache = l2
+                    return l2
+        except Exception as e:
+            logger.warning(f"Failed to load weekly IPO L2 cache: {e}")
+        return None
 
-        if not force_refresh:
-            cached = self._scan_cache.get(cache_key)
-            if cached and (now - cached["_ts"]) < 14400:
-                return cached["data"]
+    def trigger_background_scan(self, force_refresh: bool = False) -> bool:
+        """Starts the weekly 1Y IPO scan in a background daemon thread (single-flight)."""
+        with self._refresh_lock:
+            if self._refresh_in_progress:
+                return False
+            self._refresh_in_progress = True
+            self._refresh_started_at = self._now_ist_str()
+
+        thread = threading.Thread(
+            target=self._run_weekly_scan_worker,
+            args=(force_refresh,),
+            daemon=True,
+            name="ipo-weekly-scan",
+        )
+        thread.start()
+        return True
+
+    def trigger_background_scan_if_new_week(self) -> bool:
+        """Triggers the weekly IPO background scan if no cache exists for the current ISO Monday week."""
+        cached = self._load_weekly_cache()
+        week_monday = self._current_week_monday()
+        if not cached or cached.get("week_monday") != week_monday:
+            return self.trigger_background_scan(force_refresh=False)
+        return False
+
+    def _run_weekly_scan_worker(self, force_refresh: bool = False) -> None:
+        """Background worker that evaluates the full 1Y IPO pool once and persists to L1 RAM + L2 Supabase."""
+        try:
+            week_monday = self._current_week_monday()
+            all_recent = self.fetch_recent_listings(days=365, force_refresh=force_refresh)
+            all_evaluated = self._evaluate_symbols(all_recent)
+            is_exhaustive = True
+
+            # Last 7 days listed IPOs — unfiltered (all newly listed equities, regardless of score)
+            recent_7d_raw = self.fetch_recent_listings(days=7, force_refresh=False)
+            eval_by_sym: Dict[str, Dict[str, Any]] = {
+                r["symbol"]: r for r in all_evaluated if r.get("symbol")
+            }
+            missing_7d = [x for x in recent_7d_raw if x["symbol"] not in eval_by_sym]
+            if missing_7d:
+                for r in self._evaluate_symbols(missing_7d):
+                    if r.get("symbol"):
+                        eval_by_sym[r["symbol"]] = r
+
+            recently_listed_7d: List[Dict[str, Any]] = []
+            for item in recent_7d_raw:
+                sym = item["symbol"]
+                if sym in eval_by_sym:
+                    recently_listed_7d.append(eval_by_sym[sym])
+                else:
+                    ltp = market_data_engine.get_live_price(sym)
+                    recently_listed_7d.append({
+                        "symbol": sym,
+                        "company_name": item.get("company_name") or sym,
+                        "sector": "Recent IPO",
+                        "listing_date": item.get("listing_date"),
+                        "days_since_listing": item.get("days_since_listing"),
+                        "ltp": ltp if ltp and ltp > 0 else None,
+                        "confluence_score": None,
+                        "verdict": "NEWLY LISTED",
+                    })
+
+            weekly_doc = {
+                "week_monday": week_monday,
+                "scanned_at": self._now_ist_str(),
+                "run_mode": "Manual" if force_refresh else "Auto",
+                "total_listed_1y": len(all_recent),
+                "is_exhaustive": is_exhaustive,
+                "all_evaluated": all_evaluated,
+                "recently_listed_7d": recently_listed_7d,
+            }
+            self._weekly_1y_cache = weekly_doc
             try:
                 from .supabase_service import supabase_service
                 if supabase_service.is_active:
-                    l2 = supabase_service.get_market_cache(l2_key, max_age_secs=14400)
-                    if isinstance(l2, dict) and l2.get("rankings") is not None:
-                        self._scan_cache[cache_key] = {"_ts": now, "data": l2}
-                        self._scan_cache.move_to_end(cache_key)
-                        return l2
-            except Exception:
-                pass
+                    supabase_service.set_market_cache(self._WEEKLY_CACHE_KEY, weekly_doc)
+            except Exception as e:
+                logger.warning(f"Failed to persist weekly IPO L2 cache: {e}")
+        except Exception as e:
+            logger.error(f"Background weekly IPO scan failed: {e}")
+        finally:
+            with self._refresh_lock:
+                self._refresh_in_progress = False
+                self._refresh_started_at = None
 
-        all_recent = self.fetch_recent_listings(days=days, force_refresh=force_refresh)
-        eval_cap = min(limit, 20)
-        known_items = [x for x in all_recent if x["symbol"] in self._core_symbols]
-        selected = {x["symbol"]: x for x in known_items[:eval_cap]}
-        remaining = eval_cap - len(selected)
-        if remaining > 0 and len(all_recent) > len(selected):
-            pool = [x for x in all_recent if x["symbol"] not in selected]
-            if pool:
-                step_indices = sorted({int(i * len(pool) / min(remaining, len(pool))) for i in range(min(remaining, len(pool)))})
-                for idx in step_indices:
-                    selected[pool[idx]["symbol"]] = pool[idx]
+    def get_recent_ipos_snapshot(self, days: int = 365, limit: int = 100, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Non-blocking IPO snapshot:
+        - Never runs heavy stock evaluations on a live API call.
+        - Serves the cached weekly 1Y evaluation sliced by `days` (so 30D ⊆ 90D ⊆ 6M ⊆ 1Y).
+        - Triggers a background scan if `force_refresh=True` or if the current ISO Monday week is uncached.
+        """
+        cached = self._load_weekly_cache()
+        week_monday = self._current_week_monday()
 
-        all_evaluated = self._evaluate_symbols(list(selected.values()))
-        rankings = [r for r in all_evaluated if r.get("confluence_score", 0) >= 65.0][:limit]
-        evaluated_total = len(rankings)
-        is_exhaustive = len(all_recent) <= eval_cap
-        full_eval = all_evaluated
+        if force_refresh:
+            self.trigger_background_scan(force_refresh=True)
+        elif not cached or cached.get("week_monday") != week_monday:
+            self.trigger_background_scan(force_refresh=False)
 
-        strong_buys = sum(1 for r in rankings if r["verdict"] == "STRONG BUY")
-        momentum_buys = sum(1 for r in rankings if r["verdict"] == "MOMENTUM BUY")
-        avg_score = round(sum(r["confluence_score"] for r in rankings) / max(1, len(rankings)), 1)
+        with self._refresh_lock:
+            is_refreshing = self._refresh_in_progress
+            refresh_started_at = self._refresh_started_at
 
-        # Last 7 days listed IPOs — unfiltered (all newly listed equities, regardless of score)
-        recent_7d_raw = self.fetch_recent_listings(days=7, force_refresh=False)
-        eval_by_sym: Dict[str, Dict[str, Any]] = {}
-        if full_eval:
-            for r in full_eval:
-                if r.get("symbol"):
-                    eval_by_sym[r["symbol"]] = r
-        missing_7d = [x for x in recent_7d_raw if x["symbol"] not in eval_by_sym]
-        if missing_7d:
-            for r in self._evaluate_symbols(missing_7d):
-                if r.get("symbol"):
-                    eval_by_sym[r["symbol"]] = r
+        if not cached:
+            return {
+                "days_window": days,
+                "total_listed_in_window": 0,
+                "evaluated_count": 0,
+                "returned_count": 0,
+                "is_exhaustive": False,
+                "scanned_at": None,
+                "run_mode": "Auto",
+                "week_monday": None,
+                "current_week_monday": week_monday,
+                "is_refreshing": is_refreshing,
+                "refresh_started_at": refresh_started_at,
+                "summary": {
+                    "strong_buy_count": 0,
+                    "momentum_buy_count": 0,
+                    "average_confluence_score": 0,
+                },
+                "rankings": [],
+                "recently_listed_7d": [],
+            }
 
-        recently_listed_7d: List[Dict[str, Any]] = []
-        for item in recent_7d_raw:
-            sym = item["symbol"]
-            if sym in eval_by_sym:
-                recently_listed_7d.append(eval_by_sym[sym])
-            else:
-                ltp = market_data_engine.get_live_price(sym)
-                recently_listed_7d.append({
-                    "symbol": sym,
-                    "company_name": item.get("company_name") or sym,
-                    "sector": "Recent IPO",
-                    "listing_date": item.get("listing_date"),
-                    "days_since_listing": item.get("days_since_listing"),
-                    "ltp": ltp if ltp and ltp > 0 else None,
-                    "confluence_score": None,
-                    "verdict": "NEWLY LISTED",
-                })
+        all_evaluated = cached.get("all_evaluated") or []
+        if days < 365:
+            window_eval = [
+                r for r in all_evaluated
+                if r.get("days_since_listing") is None or r.get("days_since_listing") <= days
+            ]
+        else:
+            window_eval = list(all_evaluated)
 
-        payload = {
+        rankings = [r for r in window_eval if (r.get("confluence_score") or 0) >= 65.0][:limit]
+        strong_buys = sum(1 for r in rankings if r.get("verdict") == "STRONG BUY")
+        momentum_buys = sum(1 for r in rankings if r.get("verdict") == "MOMENTUM BUY")
+        avg_score = round(sum((r.get("confluence_score") or 0) for r in rankings) / max(1, len(rankings)), 1)
+
+        if self._master_cache:
+            cutoff = datetime.date.today() - datetime.timedelta(days=days)
+            total_listed_in_window = sum(1 for item in self._master_cache if item["listing_dt"] >= cutoff)
+        else:
+            total_listed_in_window = cached.get("total_listed_1y", len(window_eval)) if days >= 365 else len(window_eval)
+
+        return {
             "days_window": days,
-            "total_listed_in_window": len(all_recent),
-            "evaluated_count": evaluated_total,
+            "total_listed_in_window": total_listed_in_window,
+            "evaluated_count": len(rankings),
             "returned_count": len(rankings),
-            "is_exhaustive": is_exhaustive,
-            "scanned_at": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d %H:%M:%S IST"),
-            "run_mode": "Manual" if force_refresh else "Auto",
+            "is_exhaustive": bool(cached.get("is_exhaustive", False)),
+            "scanned_at": cached.get("scanned_at"),
+            "run_mode": cached.get("run_mode", "Auto"),
+            "week_monday": cached.get("week_monday"),
+            "current_week_monday": week_monday,
+            "is_refreshing": is_refreshing,
+            "refresh_started_at": refresh_started_at,
             "summary": {
                 "strong_buy_count": strong_buys,
                 "momentum_buy_count": momentum_buys,
                 "average_confluence_score": avg_score,
             },
             "rankings": rankings,
-            "recently_listed_7d": recently_listed_7d,
+            "recently_listed_7d": cached.get("recently_listed_7d") or [],
         }
-        if len(self._scan_cache) >= 20 and cache_key not in self._scan_cache:
-            self._scan_cache.popitem(last=False)
-        self._scan_cache[cache_key] = {"_ts": now, "data": payload}
-        self._scan_cache.move_to_end(cache_key)
-        try:
-            from .supabase_service import supabase_service
-            if supabase_service.is_active:
-                supabase_service.set_market_cache(l2_key, payload)
-        except Exception:
-            pass
-        return payload
+
+    def scan_recent_ipos(self, days: int = 365, limit: int = 45, force_refresh: bool = False) -> Dict[str, Any]:
+        """Non-blocking alias returning the cached weekly IPO snapshot (and scheduling background refresh if needed)."""
+        return self.get_recent_ipos_snapshot(days=days, limit=limit, force_refresh=force_refresh)
 
     @staticmethod
     def _parse_float(val: Any) -> Optional[float]:

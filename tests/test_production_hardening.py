@@ -332,3 +332,38 @@ def test_live_amo_requires_limit_and_sets_pending_fill():
         assert res["order"]["sl_status"] == "PENDING_FILL"
         assert mock_adapter.place_live_order.call_args[0][0]["is_amo"] is True
 
+
+def test_ipo_weekly_snapshot_non_blocking_and_slices_windows():
+    from unittest.mock import patch
+    from core.services.ipo_service import IPOTrackerService
+
+    svc = IPOTrackerService()
+    current_monday = svc._current_week_monday()
+    svc._weekly_1y_cache = {
+        "week_monday": current_monday,
+        "scanned_at": "2026-12-21 08:30:00 IST",
+        "run_mode": "Auto",
+        "total_listed_1y": 2,
+        "is_exhaustive": True,
+        "all_evaluated": [
+            {"symbol": "NEWIPO", "confluence_score": 84.0, "verdict": "STRONG BUY", "days_since_listing": 45},
+            {"symbol": "OLDIPO", "confluence_score": 82.0, "verdict": "STRONG BUY", "days_since_listing": 260},
+        ],
+        "recently_listed_7d": [],
+    }
+
+    # 6M (180d) and 1Y (365d) slice from the same 1Y cache -> 6M ⊆ 1Y
+    snap_6m = svc.get_recent_ipos_snapshot(days=180, limit=100, force_refresh=False)
+    snap_1y = svc.get_recent_ipos_snapshot(days=365, limit=100, force_refresh=False)
+    assert [r["symbol"] for r in snap_6m["rankings"]] == ["NEWIPO"]
+    assert [r["symbol"] for r in snap_1y["rankings"]] == ["NEWIPO", "OLDIPO"]
+    assert snap_6m["is_refreshing"] is False
+
+    # force_refresh=True triggers background worker without blocking or wiping existing list
+    with patch.object(svc, "_run_weekly_scan_worker") as mock_worker:
+        snap_ref = svc.get_recent_ipos_snapshot(days=365, limit=100, force_refresh=True)
+        assert snap_ref["is_refreshing"] is True
+        assert [r["symbol"] for r in snap_ref["rankings"]] == ["NEWIPO", "OLDIPO"]
+        mock_worker.assert_called_once_with(True)
+
+

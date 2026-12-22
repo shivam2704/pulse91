@@ -74,6 +74,7 @@ async def _run_premarket_sync_if_needed() -> bool:
         supabase_service.set_market_cache("last_premarket_sync_date", {"date": today_str})
     await asyncio.to_thread(market_data_engine.sync_live_indices, True)
     await asyncio.to_thread(ipo_tracker_service.fetch_recent_listings, 36500, True)
+    ipo_tracker_service.trigger_background_scan_if_new_week()
     return True
 
 _is_prod = os.getenv("ENV", "").lower() == "production"

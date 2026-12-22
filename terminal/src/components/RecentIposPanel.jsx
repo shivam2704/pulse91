@@ -19,6 +19,8 @@ export default function RecentIposPanel({
   onRefreshLive,
   onSelectStock,
   onBuyStock,
+  isSandbox = true,
+  isMarketOpen = true,
   watchlistSymbols = [],
   onToggleWatchlist = null
 }) {
@@ -96,7 +98,10 @@ export default function RecentIposPanel({
     }
   };
 
-  const activeBusy = (ipoSubTab === 'LISTED' || ipoSubTab === 'RECENT_7D') ? isLoading : isLoadingLive;
+  const isBgRefreshing = Boolean(ipoData?.is_refreshing);
+  const activeBusy = (ipoSubTab === 'LISTED' || ipoSubTab === 'RECENT_7D')
+    ? (isLoading || isBgRefreshing)
+    : isLoadingLive;
 
   return (
     <div className="bg-[#0c101a] border border-[#1b2336] rounded-xl p-4 sm:p-5 shadow-xl">
@@ -118,21 +123,21 @@ export default function RecentIposPanel({
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Sub-Tabs: Listed | Recently Listed (7D) | Open Now | Upcoming */}
-            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold tabular-nums">
               {[
-                { key: 'LISTED', label: `Listed (${rankings.length})` },
-                { key: 'RECENT_7D', label: `Recently Listed (${recent7d.length})` },
-                { key: 'OPEN', label: `Open Now (${liveIpos.open.length})` },
-                { key: 'UPCOMING', label: `Upcoming (${liveIpos.upcoming.length})` }
+                { key: 'LISTED', label: `Listed (${rankings.length})`, minW: 'min-w-[84px]' },
+                { key: 'RECENT_7D', label: `Recently Listed (${recent7d.length})`, minW: 'min-w-[128px]' },
+                { key: 'OPEN', label: `Open Now (${liveIpos.open.length})`, minW: 'min-w-[98px]' },
+                { key: 'UPCOMING', label: `Upcoming (${liveIpos.upcoming.length})`, minW: 'min-w-[100px]' }
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => onChangeSubTab(tab.key)}
-                  className={`p91-interactive px-2.5 py-1 rounded-md border whitespace-nowrap cursor-pointer ${
+                  className={`p91-seg-btn ${tab.minW} text-center px-2.5 py-1 rounded-md leading-4 whitespace-nowrap cursor-pointer ${
                     ipoSubTab === tab.key
-                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                      : 'border-transparent text-gray-400 hover:text-white'
+                      ? 'p91-seg-active'
+                      : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -144,10 +149,10 @@ export default function RecentIposPanel({
               type="button"
               onClick={handleActiveRefresh}
               disabled={activeBusy}
-              className="p91-interactive flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 cursor-pointer disabled:cursor-wait whitespace-nowrap"
+              className="min-w-[118px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] border border-[#232d42] text-xs font-medium text-gray-200 transition-colors cursor-pointer disabled:cursor-wait whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${activeBusy ? 'animate-spin text-emerald-400' : ''}`} />
-              <span>{activeBusy ? 'Scanning...' : 'Re-run Scan'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${activeBusy ? 'animate-spin text-blue-400' : ''}`} />
+              <span>{activeBusy ? (isBgRefreshing && (ipoSubTab === 'LISTED' || ipoSubTab === 'RECENT_7D') ? 'Refreshing...' : 'Scanning...') : 'Re-run Scan'}</span>
             </button>
           </div>
         </div>
@@ -172,16 +177,16 @@ export default function RecentIposPanel({
           </div>
 
           {ipoSubTab === 'LISTED' && (
-            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-mono font-semibold">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-mono font-semibold tabular-nums">
               {windows.map((w) => (
                 <button
                   key={w.days}
                   type="button"
                   onClick={() => onChangeDays(w.days)}
-                  className={`p91-interactive px-2 py-0.5 rounded-md border cursor-pointer ${
+                  className={`p91-seg-btn min-w-[38px] px-2 py-0.5 rounded-md leading-4 text-center whitespace-nowrap cursor-pointer ${
                     ipoDays === w.days
-                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                      : 'border-transparent text-gray-400 hover:text-white'
+                      ? 'p91-seg-active'
+                      : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   {w.label}
@@ -201,10 +206,10 @@ export default function RecentIposPanel({
                   key={b.key}
                   type="button"
                   onClick={() => setBoardFilter(b.key)}
-                  className={`p91-interactive px-2.5 py-0.5 rounded-md border cursor-pointer ${
+                  className={`p91-seg-btn px-2.5 py-0.5 rounded-md leading-4 whitespace-nowrap cursor-pointer ${
                     boardFilter === b.key
-                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                      : 'border-transparent text-gray-400 hover:text-white'
+                      ? 'p91-seg-active'
+                      : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   {b.label}
@@ -216,7 +221,7 @@ export default function RecentIposPanel({
       </div>
 
       {(ipoSubTab === 'LISTED' || ipoSubTab === 'RECENT_7D') && (
-        isLoading && (ipoSubTab === 'LISTED' ? rankings.length === 0 : !ipoData) ? (
+        isLoading && !ipoData ? (
           <div className="py-12 flex flex-col items-center justify-center gap-3 text-gray-400">
             <RefreshCw className="w-6 h-6 animate-spin text-emerald-400" />
             <span className="text-xs font-mono">
@@ -226,19 +231,62 @@ export default function RecentIposPanel({
             </span>
           </div>
         ) : (
-          <ScannerTable
-            stocks={ipoSubTab === 'LISTED' ? filteredListed : filteredRecent7d}
-            selectedSymbol={selectedSymbol}
-            onSelectStock={onSelectStock}
-            onBuyStock={onBuyStock}
-            watchlistSymbols={watchlistSymbols}
-            onToggleWatchlist={onToggleWatchlist}
-            emptyMessage={
-              ipoSubTab === 'LISTED'
-                ? (searchQuery ? `No recent IPOs matching "${searchQuery}" found.` : 'No strong-contender IPOs found for this window.')
-                : (searchQuery ? `No recently listed IPOs matching "${searchQuery}" found.` : 'No NSE IPOs listed in the last 7 days.')
-            }
-          />
+          <div className="relative">
+            {isBgRefreshing && (
+              <div className="mt-3 mb-2 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-xs font-mono text-blue-200">
+                <div className="flex items-center gap-2.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400 shrink-0" />
+                  <span>
+                    Refreshing IPO scan in the background — results will update automatically once complete.
+                  </span>
+                </div>
+                {ipoData?.refresh_started_at && (
+                  <span className="text-[10px] text-blue-300/80 whitespace-nowrap hidden sm:inline">
+                    Started {ipoData.refresh_started_at}
+                  </span>
+                )}
+              </div>
+            )}
+            {isLoading && (
+              <div className="p91-loading-scrim absolute inset-0 z-30 flex items-start justify-center pt-16 backdrop-blur-[1px] rounded-lg pointer-events-auto">
+                <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#131a29] border border-[#20293d] shadow-lg text-xs font-mono text-gray-200">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                  <span>
+                    {ipoSubTab === 'LISTED'
+                      ? `Loading ${ipoDays}D IPO window...`
+                      : 'Loading last 7 days listings...'}
+                  </span>
+                </div>
+              </div>
+            )}
+            <div className={isLoading ? 'opacity-55 transition-opacity duration-150' : 'transition-opacity duration-150'}>
+              {isBgRefreshing && ipoSubTab === 'LISTED' && filteredListed.length === 0 ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-gray-400">
+                  <RefreshCw className="w-6 h-6 animate-spin text-blue-400" />
+                  <span className="text-xs font-mono text-center max-w-md">
+                    Running weekly IPO scan in the background — results will appear automatically once ready.
+                  </span>
+                </div>
+              ) : (
+                <ScannerTable
+                stocks={ipoSubTab === 'LISTED' ? filteredListed : filteredRecent7d}
+                selectedSymbol={selectedSymbol}
+                onSelectStock={onSelectStock}
+                onBuyStock={onBuyStock}
+                alwaysShowVerdict={true}
+                isSandbox={isSandbox}
+                isMarketOpen={isMarketOpen}
+                watchlistSymbols={watchlistSymbols}
+                onToggleWatchlist={onToggleWatchlist}
+                emptyMessage={
+                  ipoSubTab === 'LISTED'
+                    ? (searchQuery ? `No recent IPOs matching "${searchQuery}" found.` : 'No strong-contender IPOs found for this window.')
+                    : (searchQuery ? `No recently listed IPOs matching "${searchQuery}" found.` : 'No NSE IPOs listed in the last 7 days.')
+                }
+              />
+              )}
+            </div>
+          </div>
         )
       )}
 

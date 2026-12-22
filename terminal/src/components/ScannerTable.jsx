@@ -154,6 +154,7 @@ export default function ScannerTable({
   onBuyStock,
   emptyMessage = 'No matching stocks found.',
   useWeeklyRank = false,
+  alwaysShowVerdict = false,
   isSandbox = true,
   isMarketOpen = true,
   watchlistSymbols = [],
@@ -431,7 +432,8 @@ export default function ScannerTable({
     [expandedScoreSymbol, buyLabel, isSandbox, isMarketOpen, watchlistSymbols]
   );
 
-  const columnVisibility = useMemo(() => ({ verdict: !allSameVerdict }), [allSameVerdict]);
+  const hideVerdictCol = !alwaysShowVerdict && allSameVerdict;
+  const columnVisibility = useMemo(() => ({ verdict: !hideVerdictCol }), [hideVerdictCol]);
 
   const table = useTable({
     features: tableFeaturesConfig,
@@ -475,15 +477,15 @@ export default function ScannerTable({
       {stocks.length > 0 && (
         <div className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold overflow-x-auto no-scrollbar">
+            <div className="flex items-center bg-[#131a29] border border-[#20293d] rounded-lg p-0.5 text-[11px] font-semibold tabular-nums overflow-x-auto no-scrollbar">
               {filterPills.map((pill) => (
                 <button
                   key={pill.key}
                   type="button"
                   onClick={() => setVerdictFilter(pill.key)}
-                  className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`p91-seg-btn px-2.5 py-1 rounded-md leading-4 whitespace-nowrap shrink-0 cursor-pointer ${
                     verdictFilter === pill.key
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      ? 'p91-seg-active'
                       : 'text-gray-400 hover:text-white'
                   }`}
                 >
@@ -491,7 +493,7 @@ export default function ScannerTable({
                 </button>
               ))}
             </div>
-            {allSameVerdict && filteredStocks[0]?.verdict && (
+            {hideVerdictCol && filteredStocks[0]?.verdict && (
               <Badge variant={getVerdictVariant(filteredStocks[0].verdict)}>
                 All {formatVerdict(filteredStocks[0].verdict)}
               </Badge>
@@ -509,10 +511,10 @@ export default function ScannerTable({
                 type="button"
                 onClick={() => setViewMode('TABLE')}
                 title="Compact Quant Table"
-                className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all cursor-pointer ${
+                className={`p91-seg-btn flex items-center gap-1 px-2 py-1 rounded-md leading-4 cursor-pointer ${
                   viewMode === 'TABLE'
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                    : 'text-gray-400 hover:text-white border border-transparent'
+                    ? 'p91-seg-active'
+                    : 'text-gray-400 hover:text-white'
                 }`}
               >
                 <List className="w-3.5 h-3.5" />
@@ -522,10 +524,10 @@ export default function ScannerTable({
                 type="button"
                 onClick={() => setViewMode('CARDS')}
                 title="Interactive Quant Matrix Cards"
-                className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all cursor-pointer ${
+                className={`p91-seg-btn flex items-center gap-1 px-2 py-1 rounded-md leading-4 cursor-pointer ${
                   viewMode === 'CARDS'
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                    : 'text-gray-400 hover:text-white border border-transparent'
+                    ? 'p91-seg-active'
+                    : 'text-gray-400 hover:text-white'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />

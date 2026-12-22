@@ -588,16 +588,25 @@ export default function App() {
   });
 
   const fetchRecentIpos = async (days = ipoDays, refresh = false) => {
-    setIsLoadingIpos(true);
+    const showInitialSpinner = !ipoData && !refresh;
+    if (showInitialSpinner) setIsLoadingIpos(true);
     try {
       const json = await api.scan.getRecentIpos(days, 100, refresh);
       if (json) setIpoData(json);
     } catch (e) {
       console.warn('IPO scan error:', e.message);
     } finally {
-      setIsLoadingIpos(false);
+      if (showInitialSpinner) setIsLoadingIpos(false);
     }
   };
+
+  useEffect(() => {
+    if (activeMainTab !== 'RECENT_IPOS' || !ipoData?.is_refreshing) return;
+    const timer = setInterval(() => {
+      fetchRecentIpos(ipoDays, false);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [activeMainTab, ipoData?.is_refreshing, ipoDays]);
 
   const currentList = activeMainTab === 'INDEX_SCAN'
     ? filteredIndexRankings
@@ -1216,6 +1225,8 @@ export default function App() {
             onChangeSubTab={setIpoSubTab}
             searchQuery={searchQuery}
             selectedSymbol={isDeepDiveModalOpen ? selectedStock?.symbol : null}
+            isSandbox={demat?.mode === 'SANDBOX'}
+            isMarketOpen={market?.is_market_open}
             watchlistSymbols={watchlistSymbols}
             onToggleWatchlist={handleToggleWatchlist}
             onChangeDays={(d) => {
