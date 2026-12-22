@@ -208,26 +208,10 @@ _health_cache: dict[str, object] = {"ts": 0.0, "unreconciled": 0, "regime": None
 @app.get("/health")
 @app.get("/api/v1/health")
 async def health_check():
+    """Instant, zero-I/O liveness probe (< 2ms) so Render Free 0.1 vCPU never times out."""
     now_ts = time.time()
-    if (now_ts - float(_health_cache["ts"])) > 15.0 or _health_cache["regime"] is None:
-        try:
-            regime, unreconciled = await asyncio.wait_for(
-                asyncio.gather(
-                    asyncio.to_thread(market_data_engine.get_market_regime),
-                    asyncio.to_thread(broker_engine.count_unreconciled_orders),
-                ),
-                timeout=2.0,
-            )
-            _health_cache["ts"] = now_ts
-            _health_cache["regime"] = regime
-            _health_cache["unreconciled"] = unreconciled
-        except asyncio.TimeoutError:
-            regime = _health_cache["regime"] or {"nifty_ltp": None, "regime_status": "WARMING"}
-            unreconciled = _health_cache["unreconciled"]
-    else:
-        regime = _health_cache["regime"]
-        unreconciled = _health_cache["unreconciled"]
-
+    regime = _health_cache.get("regime") or {"nifty_ltp": None, "regime_status": "ONLINE"}
+    unreconciled = _health_cache.get("unreconciled") or 0
     heartbeat_ages = {
         name: round(now_ts - ts, 1)
         for name, ts in _worker_heartbeats.items()
@@ -236,15 +220,15 @@ async def health_check():
         "status": "ONLINE",
         "service": "Pulse91 Core Engine",
         "market": "NSE / BSE Live Simulator",
-        "nifty_50": regime["nifty_ltp"],
-        "regime": regime["regime_status"],
+        "nifty_50": regime.get("nifty_ltp"),
+        "regime": regime.get("regime_status", "ONLINE"),
         "broker_mode": "SANDBOX",
         "db_ok": bool(supabase_service.is_active),
         "feed_circuit_open": bool(getattr(market_data_engine, "is_circuit_open", lambda: False)()),
         "rss_mb": _get_rss_mb(),
         "unreconciled_orders_count": unreconciled,
         "worker_heartbeat_ages": heartbeat_ages,
-        "timestamp": datetime.datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        "timestamp": datetime.datetime.now(_IST).strftime("%Y-%m-%d %H:%M:%S IST"),
     }
 
 
@@ -347,6 +331,8 @@ async def market_broadcaster_worker():
         try:
             if connected_clients:
                 regime = await asyncio.to_thread(market_data_engine.get_market_regime)
+                _health_cache["regime"] = regime
+                _health_cache["ts"] = time.time()
                 sleep_secs = 15.0 if regime.get("is_market_open") else 60.0
                 market_payload = _build_ws_market_payload(regime)
                 market_json = json.dumps(market_payload, sort_keys=True)
