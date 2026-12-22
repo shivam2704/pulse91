@@ -72,7 +72,7 @@ class IndexScannerEngine:
             except Exception:
                 return None
 
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             results = [r for r in executor.map(_safe_eval, symbols) if r is not None]
 
         # Sort descending by Confluence Score
@@ -150,7 +150,7 @@ class IndexScannerEngine:
             except Exception:
                 return None
 
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             candidates_eval = [r for r in executor.map(_safe_eval, universe_symbols) if r is not None]
 
         all_candidates = [res for res in candidates_eval if res["confluence_score"] >= 65.0]

@@ -117,10 +117,12 @@ class IPOTrackerService:
                 return res
             except Exception:
                 return None
+            finally:
+                # Yield GIL briefly so Uvicorn's /api/v1/health stays responsive on 0.1 vCPU
+                time.sleep(0.05)
 
         symbols = [item["symbol"] for item in target_items]
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            evaluated = [r for r in executor.map(_eval_one, symbols) if r is not None]
+        evaluated = [r for r in (_eval_one(s) for s in symbols) if r is not None]
         import gc
         gc.collect()
         evaluated.sort(key=lambda x: x["confluence_score"], reverse=True)
@@ -161,7 +163,7 @@ class IPOTrackerService:
                 pass
 
         all_recent = self.fetch_recent_listings(days=days, force_refresh=force_refresh)
-        eval_cap = min(limit, 40)
+        eval_cap = min(limit, 20)
         known_items = [x for x in all_recent if x["symbol"] in self._core_symbols]
         selected = {x["symbol"]: x for x in known_items[:eval_cap]}
         remaining = eval_cap - len(selected)
