@@ -56,7 +56,7 @@ class AngelAdapter:
 
             try:
                 from SmartApi import SmartConnect
-                candidate = SmartConnect(api_key=self.api_key)
+                candidate = SmartConnect(api_key=self.api_key, timeout=4)
 
                 # Generate 6-digit TOTP
                 if self.totp_secret:
@@ -129,9 +129,9 @@ class AngelAdapter:
                 return []
             except Exception as e:
                 err_l = str(e).lower()
-                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l:
-                    self._rate_limit_until = time.time() + 15.0
-                    logger.warning(f"Angel One transient/rate error on get_holdings ({e}); cooling down 15s.")
+                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l or "timed out" in err_l:
+                    self._rate_limit_until = time.time() + 120.0
+                    logger.warning(f"Angel One transient/rate error on get_holdings ({e}); cooling down 120s.")
                     return self._holdings_cache or []
                 logger.error(f"Angel One get_holdings error: {e}")
                 if self._holdings_cache is not None:
@@ -160,9 +160,9 @@ class AngelAdapter:
                 return self._funds_cache or {"available_cash": 0.0}
             except Exception as e:
                 err_l = str(e).lower()
-                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l:
-                    self._rate_limit_until = time.time() + 15.0
-                    logger.warning(f"Angel One transient/rate error on get_funds ({e}); cooling down 15s.")
+                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l or "timed out" in err_l:
+                    self._rate_limit_until = time.time() + 120.0
+                    logger.warning(f"Angel One transient/rate error on get_funds ({e}); cooling down 120s.")
                     return self._funds_cache or {"available_cash": 0.0}
                 logger.error(f"Angel One get_funds error: {e}")
                 return self._funds_cache or {"available_cash": 0.0}
