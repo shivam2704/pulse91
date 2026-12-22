@@ -54,8 +54,8 @@ def is_owner_account(account_id: Optional[str]) -> bool:
     owner_id = (os.getenv("OWNER_ACCOUNT_ID") or "").strip()
     if owner_id:
         return hmac.compare_digest(str(account_id), owner_id)
-    # Fail closed in production if OWNER_ACCOUNT_ID is not explicitly configured
-    return not _IS_PROD
+    # When OWNER_ACCOUNT_ID is not set, any authenticated (non-guest) user can connect their own Demat
+    return True
 
 
 def require_owner_for_live(account_id: Optional[str]) -> None:
