@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts';
-import { BarChart2, RefreshCw, Eye, EyeOff, RotateCcw, BookOpen } from 'lucide-react';
+import { BarChart2, RefreshCw, Eye, EyeOff, RotateCcw, BookOpen, ZoomIn, ZoomOut } from 'lucide-react';
 import { apiUrl } from '../services/api';
 
 export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, showOrderBook, onToggleOrderBook }) {
@@ -485,6 +485,21 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
     }
   }, [showOverlays, pivotBuy, target1, stopLoss, ltp, candles]);
 
+  const handleZoom = (factor) => {
+    if (!chartRef.current || candles.length === 0) return;
+    const timeScale = chartRef.current.timeScale();
+    const range = timeScale.getVisibleLogicalRange();
+    if (!range) return;
+    const currentSpan = Math.max(1, range.to - range.from);
+    const minSpan = Math.min(10, candles.length);
+    const maxSpan = Math.max(candles.length + 12, 60);
+    const nextSpan = Math.min(maxSpan, Math.max(minSpan, currentSpan * factor));
+    // Anchor the right edge so zooming focuses cleanly on recent candles
+    const nextTo = range.to;
+    const nextFrom = nextTo - nextSpan;
+    timeScale.setVisibleLogicalRange({ from: nextFrom, to: nextTo });
+  };
+
   const handleResetZoom = () => {
     if (chartRef.current && candles.length > 0) {
       const total = candles.length;
@@ -591,15 +606,39 @@ export default function StockCandleChart({ symbol, ltp, tradePlan, vcpData, show
             RSI (14)
           </button>
 
-          {/* Reset Zoom Button */}
-          <button
-            onClick={handleResetZoom}
-            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold bg-[#141a29] hover:bg-[#1e273d] border border-[#222b40] text-gray-400 hover:text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
-            title="Reset chart zoom to fit all candles"
-          >
-            <RotateCcw className="w-3 h-3 text-gray-400" />
-            <span>Reset Zoom</span>
-          </button>
+          {/* Zoom Controls (- / + / Reset) */}
+          <div className="inline-flex items-center bg-[#141a29] border border-[#222b40] rounded-lg overflow-hidden shrink-0">
+            <button
+              type="button"
+              onClick={() => handleZoom(1.4)}
+              disabled={candles.length === 0}
+              className="px-2 py-1 text-gray-400 hover:text-white hover:bg-[#1e273d] transition-colors disabled:opacity-40 cursor-pointer border-r border-[#222b40]"
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleZoom(0.7)}
+              disabled={candles.length === 0}
+              className="px-2 py-1 text-gray-400 hover:text-white hover:bg-[#1e273d] transition-colors disabled:opacity-40 cursor-pointer border-r border-[#222b40]"
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleResetZoom}
+              className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-gray-400 hover:text-white hover:bg-[#1e273d] transition-colors whitespace-nowrap cursor-pointer"
+              title="Reset chart zoom"
+              aria-label="Reset chart zoom"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          </div>
 
           {/* Collapsible Orders & Market Depth Toggle */}
           {onToggleOrderBook && (
