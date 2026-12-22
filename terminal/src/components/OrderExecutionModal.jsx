@@ -11,9 +11,11 @@ export default function OrderExecutionModal({
   availableCash,
   dematMode = 'SANDBOX',
   brokerName = 'Broker',
+  isMarketOpen = true,
   onViewDemat
 }) {
   const isLiveMode = dematMode === 'LIVE_DEMAT';
+  const isLiveAfterHours = isLiveMode && isMarketOpen === false;
 
   const [liveLtp, setLiveLtp] = useState(() => Number(stock?.ltp || 0));
   const [livePlan, setLivePlan] = useState(() => stock?.trade_plan || null);
@@ -26,6 +28,8 @@ export default function OrderExecutionModal({
   const targetDefault = livePlan?.target_1_price || Number((ltp * 1.0555).toFixed(2));
 
   const [product, setProduct] = useState('CNC'); // 'CNC' (Demat Delivery) or 'MIS' (Intraday)
+  const [orderType, setOrderType] = useState(isLiveAfterHours ? 'LIMIT' : 'MARKET');
+  const [limitPrice, setLimitPrice] = useState(() => Number(Number(stock?.ltp || 0).toFixed(2)));
   const [quantity, setQuantity] = useState(10); // Sensible, clear default quantity (10 shares)
   const [slPrice, setSlPrice] = useState(slDefault);
   const [targetPrice, setTargetPrice] = useState(targetDefault);
@@ -44,6 +48,9 @@ export default function OrderExecutionModal({
     setLiveLtp(initialLtp);
     setLivePlan(stock.trade_plan || null);
     const defaultQty = initialLtp > 5000 ? 2 : (initialLtp > 2000 ? 5 : (initialLtp > 500 ? 15 : 50));
+    setProduct('CNC');
+    setOrderType(isLiveAfterHours ? 'LIMIT' : 'MARKET');
+    setLimitPrice(Number(initialLtp.toFixed(2)));
     setQuantity(defaultQty);
     setSlPrice(stock.trade_plan?.stop_loss_price || Number((initialLtp * 0.9722).toFixed(2)));
     setTargetPrice(stock.trade_plan?.target_1_price || Number((initialLtp * 1.0555).toFixed(2)));
@@ -60,6 +67,7 @@ export default function OrderExecutionModal({
           const freshPlan = json.data.trade_plan || stock.trade_plan || null;
           setLiveLtp(freshLtp);
           setLivePlan(freshPlan);
+          setLimitPrice(Number(freshLtp.toFixed(2)));
           setSlPrice(freshPlan?.stop_loss_price || Number((freshLtp * 0.9722).toFixed(2)));
           setTargetPrice(freshPlan?.target_1_price || Number((freshLtp * 1.0555).toFixed(2)));
         }
@@ -87,10 +95,11 @@ export default function OrderExecutionModal({
 
   // Derived financial calculations with safety for typing / empty inputs
   const effectiveQty = quantity === '' ? 0 : (Number(quantity) || 0);
+  const effectiveExecPrice = orderType === 'LIMIT' ? (Number(limitPrice) || ltp) : ltp;
   const effectiveSl = slPrice === '' ? slDefault : (Number(slPrice) || slDefault);
   const effectiveTarget = targetPrice === '' ? targetDefault : (Number(targetPrice) || targetDefault);
 
-  const totalInvestment = Math.round(ltp * effectiveQty);
+  const totalInvestment = Math.round(effectiveExecPrice * effectiveQty);
   const slDiff = ltp - effectiveSl;
   const slPct = ltp > 0 ? ((effectiveSl - ltp) / ltp) * 100 : 0;
   const maxLossINR = Math.round(slDiff * effectiveQty);
@@ -115,7 +124,8 @@ export default function OrderExecutionModal({
         quantity: finalQty,
         side: 'BUY',
         product,
-        price: null, // Always let backend execute MARKET Paper Buy at live LTP
+        order_type: orderType,
+        price: orderType === 'LIMIT' ? effectiveExecPrice : null,
         sl_price: gttEnabled ? finalSl : null,
         target_price: gttEnabled ? finalTarget : null
       };
@@ -310,6 +320,71 @@ export default function OrderExecutionModal({
                   {product === 'MIS' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
                 </button>
               </div>
+            </div>
+
+            {/* 1b. Order Type (MARKET / LIMIT) & Limit Price */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-gray-400 font-semibold">Order Type</label>
+                {isLiveAfterHours && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    After-Hours AMO • LIMIT Required
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isLiveAfterHours}
+                  onClick={() => setOrderType('MARKET')}
+                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between ${
+                    isLiveAfterHours
+                      ? 'bg-[#0e131e] border-[#192030] text-gray-600 cursor-not-allowed opacity-60'
+                      : orderType === 'MARKET'
+                      ? 'bg-blue-500/15 border-blue-500 text-blue-300 cursor-pointer'
+                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200 cursor-pointer'
+                  }`}
+                >
+                  <div>
+                    <span className="block font-bold">MARKET</span>
+                    <span className="text-[10px] opacity-75">Execute at live LTP</span>
+                  </div>
+                  {orderType === 'MARKET' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderType('LIMIT')}
+                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
+                    orderType === 'LIMIT'
+                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
+                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div>
+                    <span className="block font-bold">LIMIT</span>
+                    <span className="text-[10px] opacity-75">Cap max buy price</span>
+                  </div>
+                  {orderType === 'LIMIT' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
+                </button>
+              </div>
+              {orderType === 'LIMIT' && (
+                <div className="mt-2">
+                  <label className="text-gray-400 font-semibold block mb-1">Limit Price (₹)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.05"
+                    value={limitPrice}
+                    onChange={(e) => setLimitPrice(e.target.value)}
+                    onBlur={() => {
+                      if (!limitPrice || Number(limitPrice) <= 0) {
+                        setLimitPrice(Number(ltp.toFixed(2)));
+                      }
+                    }}
+                    className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-2 text-white font-mono font-bold focus:outline-none focus:border-blue-500 text-sm"
+                  />
+                </div>
+              )}
             </div>
 
             {/* 2. Quantity & Capital Calculator */}

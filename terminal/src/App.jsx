@@ -1563,6 +1563,7 @@ export default function App() {
         availableCash={demat?.available_cash ?? 0}
         dematMode={demat?.mode || 'SANDBOX'}
         brokerName={demat?.broker || 'Broker'}
+        isMarketOpen={market?.is_market_open}
         onViewDemat={() => setActiveMainTab('PORTFOLIO_POSITIONS')}
       />
 
