@@ -150,6 +150,9 @@ export default function App() {
     }
   };
 
+  const lastAuthUserIdRef = useRef(undefined);
+  const dematInFlightRef = useRef(null);
+
   // Sync Auth session on mount
   useEffect(() => {
     getCurrentUser()
@@ -169,11 +172,17 @@ export default function App() {
       })
       .catch(() => {});
     const authSub = onAuthStateChange((event, session) => {
+      const nextUid = session?.user?.id || null;
       if (session?.user) touchActivity();
       setCurrentUser(session?.user || null);
-      if (event !== 'INITIAL_SESSION') {
+      if (
+        (event === 'SIGNED_IN' || event === 'SIGNED_OUT') &&
+        lastAuthUserIdRef.current !== undefined &&
+        lastAuthUserIdRef.current !== nextUid
+      ) {
         fetchDemat();
       }
+      lastAuthUserIdRef.current = nextUid;
     });
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
@@ -397,15 +406,22 @@ export default function App() {
     }
   };
 
-  const fetchDemat = async () => {
-    try {
-      const json = await api.demat.getOverview();
-      if (json && json.portfolio) {
-        setDemat(json.portfolio);
+  const fetchDemat = () => {
+    if (dematInFlightRef.current) return dematInFlightRef.current;
+    const p = (async () => {
+      try {
+        const json = await api.demat.getOverview();
+        if (json && json.portfolio) {
+          setDemat(json.portfolio);
+        }
+      } catch (e) {
+        console.warn('Demat fetch:', e.message);
+      } finally {
+        dematInFlightRef.current = null;
       }
-    } catch (e) {
-      console.warn('Demat fetch:', e.message);
-    }
+    })();
+    dematInFlightRef.current = p;
+    return p;
   };
 
   const fetchWatchlist = async () => {
