@@ -138,56 +138,45 @@ class IPOTrackerService:
 
     def scan_recent_ipos(self, days: int = 365, limit: int = 45, force_refresh: bool = False) -> Dict[str, Any]:
         """
-        Returns the true Top `limit` IPOs (`score >= 65.0`) within `days` from the full 1-year universe.
+        Returns Top IPOs (`score >= 65.0`) within `days` using bounded L1 RAM + L2 Supabase cache
+        so Render Free (512 MB RAM / 0.1 vCPU) never OOMs or times out.
         """
         now = time.time()
-        full_eval = getattr(self, "_full_1y_evaluated", None)
-        full_ts = getattr(self, "_full_1y_ts", 0.0)
+        cache_key = f"{days}:{limit}"
+        l2_key = f"ipo_scan:{days}:{limit}"
 
-        if force_refresh:
-            # Explicit Refresh: re-evaluate the full 1Y universe so results never shrink to a small sample
-            self.warm_full_1y_cache(force_refresh=True)
-            full_eval = getattr(self, "_full_1y_evaluated", None)
-        elif (not full_eval or (now - full_ts) > 3600) and not getattr(self, "_warming_in_progress", False):
-            self._warming_in_progress = True
-            import threading
-
-            def _bg():
-                try:
-                    self.warm_full_1y_cache(force_refresh=False)
-                finally:
-                    self._warming_in_progress = False
-
-            threading.Thread(target=_bg, daemon=True).start()
-
-        all_recent = self.fetch_recent_listings(days=days, force_refresh=False)
-
-        if full_eval:
-            cutoff_iso = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
-            in_window = [
-                r for r in full_eval
-                if (r.get("listing_date") or "") >= cutoff_iso and r.get("confluence_score", 0) >= 65.0
-            ]
-            evaluated_total = len(in_window)
-            rankings = in_window[:limit]
-            is_exhaustive = True
-        else:
-            cache_key = f"{days}:{limit}"
+        if not force_refresh:
             cached = self._scan_cache.get(cache_key)
-            if not force_refresh and cached and (now - cached["_ts"]) < _SCAN_TTL_SECS:
+            if cached and (now - cached["_ts"]) < 14400:
                 return cached["data"]
-            known_items = [x for x in all_recent if x["symbol"] in self._core_symbols]
-            selected = {x["symbol"]: x for x in known_items[:limit]}
-            remaining = limit - len(selected)
-            if remaining > 0:
-                pool = [x for x in all_recent if x["symbol"] not in selected]
-                step_indices = sorted({int(i * len(pool) / remaining) for i in range(remaining)})
+            try:
+                from .supabase_service import supabase_service
+                if supabase_service.is_active:
+                    l2 = supabase_service.get_market_cache(l2_key, max_age_secs=14400)
+                    if isinstance(l2, dict) and l2.get("rankings") is not None:
+                        self._scan_cache[cache_key] = {"_ts": now, "data": l2}
+                        self._scan_cache.move_to_end(cache_key)
+                        return l2
+            except Exception:
+                pass
+
+        all_recent = self.fetch_recent_listings(days=days, force_refresh=force_refresh)
+        eval_cap = min(limit, 40)
+        known_items = [x for x in all_recent if x["symbol"] in self._core_symbols]
+        selected = {x["symbol"]: x for x in known_items[:eval_cap]}
+        remaining = eval_cap - len(selected)
+        if remaining > 0 and len(all_recent) > len(selected):
+            pool = [x for x in all_recent if x["symbol"] not in selected]
+            if pool:
+                step_indices = sorted({int(i * len(pool) / min(remaining, len(pool))) for i in range(min(remaining, len(pool)))})
                 for idx in step_indices:
                     selected[pool[idx]["symbol"]] = pool[idx]
-            all_evaluated = self._evaluate_symbols(list(selected.values()))
-            rankings = [r for r in all_evaluated if r.get("confluence_score", 0) >= 65.0][:limit]
-            evaluated_total = len(rankings)
-            is_exhaustive = False
+
+        all_evaluated = self._evaluate_symbols(list(selected.values()))
+        rankings = [r for r in all_evaluated if r.get("confluence_score", 0) >= 65.0][:limit]
+        evaluated_total = len(rankings)
+        is_exhaustive = len(all_recent) <= eval_cap
+        full_eval = all_evaluated
 
         strong_buys = sum(1 for r in rankings if r["verdict"] == "STRONG BUY")
         momentum_buys = sum(1 for r in rankings if r["verdict"] == "MOMENTUM BUY")
@@ -240,12 +229,16 @@ class IPOTrackerService:
             "rankings": rankings,
             "recently_listed_7d": recently_listed_7d,
         }
-        if not is_exhaustive:
-            c_key = f"{days}:{limit}"
-            if len(self._scan_cache) >= 20 and c_key not in self._scan_cache:
-                self._scan_cache.popitem(last=False)
-            self._scan_cache[c_key] = {"_ts": now, "data": payload}
-            self._scan_cache.move_to_end(c_key)
+        if len(self._scan_cache) >= 20 and cache_key not in self._scan_cache:
+            self._scan_cache.popitem(last=False)
+        self._scan_cache[cache_key] = {"_ts": now, "data": payload}
+        self._scan_cache.move_to_end(cache_key)
+        try:
+            from .supabase_service import supabase_service
+            if supabase_service.is_active:
+                supabase_service.set_market_cache(l2_key, payload)
+        except Exception:
+            pass
         return payload
 
     @staticmethod

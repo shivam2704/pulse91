@@ -204,7 +204,7 @@ def get_monday_track_record(weeks: int = Query(8, ge=1, le=26)):
     return {"success": True, **data}
 
 @router.get("/ipos")
-def get_recent_ipos(
+async def get_recent_ipos(
     days: int = Query(365, ge=7, le=365, description="Lookback window in days (max 365)"),
     limit: int = Query(100, ge=5, le=150, description="Max recent IPOs to evaluate"),
     refresh: bool = False
@@ -215,7 +215,11 @@ def get_recent_ipos(
     """
     try:
         from ..services.ipo_service import ipo_tracker_service
-        data = ipo_tracker_service.scan_recent_ipos(days=days, limit=limit, force_refresh=refresh)
+        async with _get_scan_lock(f"ipos:{days}:{limit}"):
+            async with _SCAN_SEMAPHORE:
+                data = await asyncio.to_thread(
+                    ipo_tracker_service.scan_recent_ipos, days=days, limit=limit, force_refresh=refresh
+                )
         return {"success": True, **data}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"IPO scan failed: {str(e)}")
