@@ -75,7 +75,7 @@ export default function StockConfluenceCard({
       {/* Top Banner with Navigation & Close */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 pb-3.5 sm:pb-4 border-b border-[#1b2336]">
         <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
-          {(onPrev || onNext) && (
+          {(onPrev || onNext) && (hasPrev || hasNext) && (
             <div className="flex items-center bg-[#141a29] border border-[#20283d] rounded-lg p-0.5 shrink-0">
               <button
                 onClick={onPrev}

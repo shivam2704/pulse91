@@ -1466,7 +1466,7 @@ export default function App() {
                     onPrev={() => handleNavigateStock(-1)}
                     onNext={() => handleNavigateStock(1)}
                     hasPrev={currentIndex > 0}
-                    hasNext={currentIndex < currentList.length - 1}
+                    hasNext={currentIndex !== -1 && currentIndex < currentList.length - 1}
                   />
                 </Suspense>
               </div>

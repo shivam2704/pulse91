@@ -51,7 +51,7 @@ def test_whatsapp_alert_format_and_dispatch(client):
     assert send_res.json()["success"] is True
 
 def test_multi_tenant_user_isolation(client):
-    from pulse91.core.brokers import broker_engine
+    from core.brokers import broker_engine
     
     # 1. Reset Sandbox for two separate users
     broker_engine.reset_sandbox(10000.0, account_id="USER-ALICE")
