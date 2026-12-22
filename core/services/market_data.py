@@ -787,7 +787,7 @@ class MarketDataEngine:
         cache[sym] = {"_ts": now, "data": res_data}
         return res_data
 
-    def get_stock_profile(self, symbol: str) -> Dict[str, Any]:
+    def get_stock_profile(self, symbol: str, include_live_fundamentals: bool = True) -> Dict[str, Any]:
         sym = symbol.strip().upper()
 
         if sym in self.stock_meta:
@@ -839,7 +839,7 @@ class MarketDataEngine:
                 else:
                     raise ValueError(f"Ticker '{symbol}' is not a recognized constituent in the NSE database.")
 
-        live_fund = self._fetch_live_fundamentals(sym) if (meta.get("pe") is None or meta.get("roce") is None) else {}
+        live_fund = self._fetch_live_fundamentals(sym) if (include_live_fundamentals and (meta.get("pe") is None or meta.get("roce") is None)) else {}
         live_price = self.get_live_price(sym)
         return {
             "symbol": sym,

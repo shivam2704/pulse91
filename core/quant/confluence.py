@@ -130,13 +130,13 @@ class ConfluenceEngine:
             "bars_count": bars_count
         }
 
-    def evaluate_stock(self, symbol: str) -> Dict[str, Any]:
+    def evaluate_stock(self, symbol: str, include_live_fundamentals: bool = True) -> Dict[str, Any]:
         """
         Runs the 5-Pillar Confluence Assessment for a given stock symbol.
         Returns full scorecard, verdict, holding duration, and price plan.
         """
         sym = symbol.upper()
-        profile = self.market_data.get_stock_profile(sym)
+        profile = self.market_data.get_stock_profile(sym, include_live_fundamentals=include_live_fundamentals)
         ltp = profile["ltp"]
         regime = self.market_data.get_market_regime()
 

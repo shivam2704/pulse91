@@ -110,7 +110,7 @@ class IPOTrackerService:
 
         def _eval_one(sym: str) -> Optional[Dict[str, Any]]:
             try:
-                res = confluence_engine.evaluate_stock(sym)
+                res = confluence_engine.evaluate_stock(sym, include_live_fundamentals=False)
                 ipo_info = meta_by_sym.get(sym, {})
                 res["listing_date"] = ipo_info.get("listing_date")
                 res["days_since_listing"] = ipo_info.get("days_since_listing")
