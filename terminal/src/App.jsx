@@ -168,10 +168,12 @@ export default function App() {
         }
       })
       .catch(() => {});
-    const authSub = onAuthStateChange((_event, session) => {
+    const authSub = onAuthStateChange((event, session) => {
       if (session?.user) touchActivity();
       setCurrentUser(session?.user || null);
-      fetchDemat();
+      if (event !== 'INITIAL_SESSION') {
+        fetchDemat();
+      }
     });
     return () => authSub?.data?.subscription?.unsubscribe();
   }, []);
@@ -419,7 +421,7 @@ export default function App() {
 
   useEffect(() => {
     fetchWatchlist();
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   const watchlistSymbols = watchlistItems.map((i) => i.symbol);
 

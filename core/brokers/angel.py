@@ -42,7 +42,9 @@ class AngelAdapter:
         self._holdings_at: float = 0.0
         self._funds_cache: Optional[Dict[str, Any]] = None
         self._funds_at: float = 0.0
+        self._rate_limit_until: float = 0.0
         self._lock = threading.Lock()
+        self._data_lock = threading.Lock()
 
     def get_client(self, force_refresh: bool = False):
         if not self.api_key or not self.client_code or not self.pin:
@@ -85,67 +87,85 @@ class AngelAdapter:
                 raise
 
     def get_holdings(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
-        now = time.time()
-        if not force_refresh and self._holdings_cache is not None and (now - self._holdings_at) < 30.0:
-            return self._holdings_cache
-        client = self.get_client()
-        try:
-            res = client.holding()
-            if isinstance(res, dict) and res.get("status"):
-                data = res.get("data") or []
-                formatted = []
-                for h in data:
-                    qty = int(h.get("totalqty", h.get("quantity", 0)))
-                    avg_p = float(h.get("averageprice", h.get("avgPrice", 0.0)))
-                    ltp = float(h.get("ltp", 0.0))
-                    invested = round(qty * avg_p, 2)
-                    cur_val = round(qty * ltp, 2)
-                    pnl = round(cur_val - invested, 2)
-                    pnl_pct = round((pnl / invested * 100) if invested > 0 else 0.0, 2)
-
-                    formatted.append({
-                        "symbol": h.get("tradingsymbol", "STOCK"),
-                        "company_name": h.get("tradingsymbol", "STOCK"),
-                        "quantity": qty,
-                        "avg_buy_price": avg_p,
-                        "ltp": ltp,
-                        "invested_value": invested,
-                        "current_value": cur_val,
-                        "unrealized_pnl": pnl,
-                        "pnl_pct": pnl_pct,
-                        "product": h.get("producttype", "CNC"),
-                        "date_bought": "LIVE",
-                    })
-                self._holdings_cache = formatted
-                self._holdings_at = now
-                return formatted
-            self._holdings_cache = []
-            self._holdings_at = now
-            return []
-        except Exception as e:
-            logger.error(f"Angel One get_holdings error: {e}")
-            if self._holdings_cache is not None:
+        with self._data_lock:
+            now = time.time()
+            if not force_refresh and self._holdings_cache is not None and (now - self._holdings_at) < 60.0:
                 return self._holdings_cache
-            raise
+            if now < self._rate_limit_until:
+                return self._holdings_cache or []
+            client = self.get_client()
+            try:
+                res = client.holding()
+                if isinstance(res, dict) and res.get("status"):
+                    data = res.get("data") or []
+                    formatted = []
+                    for h in data:
+                        qty = int(h.get("totalqty", h.get("quantity", 0)))
+                        avg_p = float(h.get("averageprice", h.get("avgPrice", 0.0)))
+                        ltp = float(h.get("ltp", 0.0))
+                        invested = round(qty * avg_p, 2)
+                        cur_val = round(qty * ltp, 2)
+                        pnl = round(cur_val - invested, 2)
+                        pnl_pct = round((pnl / invested * 100) if invested > 0 else 0.0, 2)
+
+                        formatted.append({
+                            "symbol": h.get("tradingsymbol", "STOCK"),
+                            "company_name": h.get("tradingsymbol", "STOCK"),
+                            "quantity": qty,
+                            "avg_buy_price": avg_p,
+                            "ltp": ltp,
+                            "invested_value": invested,
+                            "current_value": cur_val,
+                            "unrealized_pnl": pnl,
+                            "pnl_pct": pnl_pct,
+                            "product": h.get("producttype", "CNC"),
+                            "date_bought": "LIVE",
+                        })
+                    self._holdings_cache = formatted
+                    self._holdings_at = now
+                    return formatted
+                self._holdings_cache = []
+                self._holdings_at = now
+                return []
+            except Exception as e:
+                err_l = str(e).lower()
+                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l:
+                    self._rate_limit_until = time.time() + 15.0
+                    logger.warning(f"Angel One transient/rate error on get_holdings ({e}); cooling down 15s.")
+                    return self._holdings_cache or []
+                logger.error(f"Angel One get_holdings error: {e}")
+                if self._holdings_cache is not None:
+                    return self._holdings_cache
+                raise
 
     def get_funds(self, force_refresh: bool = False) -> Dict[str, Any]:
-        now = time.time()
-        if not force_refresh and self._funds_cache is not None and (now - self._funds_at) < 30.0:
-            return self._funds_cache
-        client = self.get_client()
-        try:
-            res = client.rmsLimit()
-            if isinstance(res, dict) and res.get("status"):
-                data = res.get("data") or {}
-                avail = float(data.get("net", data.get("availablecash", 0.0)))
-                out = {"available_cash": avail}
-                self._funds_cache = out
-                self._funds_at = now
-                return out
-            return self._funds_cache or {"available_cash": 0.0}
-        except Exception as e:
-            logger.error(f"Angel One get_funds error: {e}")
-            return self._funds_cache or {"available_cash": 0.0}
+        with self._data_lock:
+            now = time.time()
+            if not force_refresh and self._funds_cache is not None and (now - self._funds_at) < 60.0:
+                return self._funds_cache
+            if now < self._rate_limit_until:
+                return self._funds_cache or {"available_cash": 0.0}
+            if (now - self._holdings_at) < 0.35:
+                time.sleep(0.35)
+            client = self.get_client()
+            try:
+                res = client.rmsLimit()
+                if isinstance(res, dict) and res.get("status"):
+                    data = res.get("data") or {}
+                    avail = float(data.get("net", data.get("availablecash", 0.0)))
+                    out = {"available_cash": avail}
+                    self._funds_cache = out
+                    self._funds_at = time.time()
+                    return out
+                return self._funds_cache or {"available_cash": 0.0}
+            except Exception as e:
+                err_l = str(e).lower()
+                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l:
+                    self._rate_limit_until = time.time() + 15.0
+                    logger.warning(f"Angel One transient/rate error on get_funds ({e}); cooling down 15s.")
+                    return self._funds_cache or {"available_cash": 0.0}
+                logger.error(f"Angel One get_funds error: {e}")
+                return self._funds_cache or {"available_cash": 0.0}
 
     def fetch_live_holdings(self) -> List[Dict[str, Any]]:
         return self.get_holdings()
