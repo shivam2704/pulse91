@@ -19,25 +19,21 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
-      - key: OWNER_ACCOUNT_ID
-        sync: false
       - key: BROKER_ENCRYPTION_KEY
-        sync: false
-      - key: GUEST_SIGNING_SECRET
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
-      - key: CRON_SECRET
-        sync: false
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false
       - key: GROQ_API_KEY
-        sync: false
-      - key: OPENROUTER_API_KEY
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: VITE_SUPABASE_URL
+      - key: OPENROUTER_API_KEY
         sync: false
-      - key: VITE_SUPABASE_ANON_KEY
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GUEST_SIGNING_SECRET
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: OWNER_ACCOUNT_ID
         sync: false
