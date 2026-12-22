@@ -700,6 +700,16 @@ class BrokerEngine:
                 details={"symbol": symbol, "side": side, "qty": quantity, "tag": client_order_tag},
             )
 
+        from ..services.market_data import is_nse_market_open
+        is_market_live = is_nse_market_open()
+        is_live_amo = (sess["active_mode"] == "LIVE_DEMAT") and (not is_market_live)
+
+        if is_live_amo and order_type != "LIMIT":
+            self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
+            if self.supabase and self.supabase.is_active:
+                self.supabase.update_order_status(idempotency_key, {"status": "FAILED"})
+            raise ValueError("Live after-hours AMO requires LIMIT order type to protect against opening gaps.")
+
         broker_order_id = None
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = (sess["broker_name"] or "").lower()
@@ -714,6 +724,7 @@ class BrokerEngine:
                         "order_type": order_type,
                         "price": execution_price if order_type == "LIMIT" else 0.0,
                         "tag": client_order_tag,
+                        "is_amo": is_live_amo,
                     })
                     if isinstance(broker_res, dict):
                         broker_order_id = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
@@ -741,23 +752,29 @@ class BrokerEngine:
         self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        from ..services.market_data import is_nse_market_open
-        is_market_live = is_nse_market_open()
-        order_status = "EXECUTED" if is_market_live else "AMO_EXECUTED"
+        if is_live_amo:
+            order_status = "SUBMITTED"
+            order_session = "AMO_PENDING"
+        else:
+            order_status = "EXECUTED" if is_market_live else "AMO_EXECUTED"
+            order_session = "LIVE_MARKET" if is_market_live else "AMO_EOD"
 
         sl_order_id: Optional[str] = None
         sl_status = "NONE"
         if side == "BUY" and order_data.get("sl_price"):
-            sl_order_id, sl_status = self._attach_sl_with_retry(
-                sess=sess,
-                symbol=symbol,
-                quantity=quantity,
-                sl_price=order_data.get("sl_price"),
-                product=product,
-                parent_order_id=order_id,
-                idempotency_key=idempotency_key,
-                client_order_tag=client_order_tag,
-            )
+            if is_live_amo:
+                sl_status = "PENDING_FILL"
+            else:
+                sl_order_id, sl_status = self._attach_sl_with_retry(
+                    sess=sess,
+                    symbol=symbol,
+                    quantity=quantity,
+                    sl_price=order_data.get("sl_price"),
+                    product=product,
+                    parent_order_id=order_id,
+                    idempotency_key=idempotency_key,
+                    client_order_tag=client_order_tag,
+                )
 
         if self.supabase and self.supabase.is_active:
             self.supabase.update_order_status(idempotency_key, {
@@ -785,7 +802,7 @@ class BrokerEngine:
             "sl_price": order_data.get("sl_price"),
             "target_price": order_data.get("target_price"),
             "status": order_status,
-            "order_session": "LIVE_MARKET" if is_market_live else "AMO_EOD",
+            "order_session": order_session,
             "timestamp": now_str,
             "mode": sess["active_mode"],
             "idempotency_key": idempotency_key,

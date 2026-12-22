@@ -294,3 +294,41 @@ def test_angel_adapter_place_order_and_sl():
         assert sl_res["order_id"] == "ANG_SL_1"
         assert mock_client.placeOrder.call_count == 2
 
+
+def test_live_amo_requires_limit_and_sets_pending_fill():
+    from unittest.mock import MagicMock, patch
+    from core.brokers.gateway import BrokerEngine
+
+    eng = BrokerEngine()
+    acc = "owner-amo-test"
+    sess = eng._get_or_create_session(acc)
+    sess["active_mode"] = "LIVE_DEMAT"
+    sess["broker_name"] = "AngelOne"
+    sess["available_cash"] = 50000.0
+
+    mock_adapter = MagicMock()
+    mock_adapter.session_expired = False
+    mock_adapter.last_auth_error = None
+    mock_adapter.get_funds.return_value = {"available_cash": 50000.0}
+    mock_adapter.place_live_order.return_value = {"order_id": "ANG_AMO_1"}
+
+    with patch.object(eng, "get_adapter", return_value=mock_adapter), patch(
+        "core.services.market_data.is_nse_market_open", return_value=False
+    ):
+        # MARKET AMO must be rejected after hours
+        try:
+            eng.place_order({"symbol": "TCS", "side": "BUY", "quantity": 1, "price": 3500.0, "order_type": "MARKET"}, account_id=acc)
+            assert False, "Expected ValueError for MARKET AMO"
+        except ValueError as ve:
+            assert "LIMIT" in str(ve)
+
+        # LIMIT AMO must succeed with variety=AMO (is_amo=True) and sl_status=PENDING_FILL
+        res = eng.place_order(
+            {"symbol": "TCS", "side": "BUY", "quantity": 1, "price": 3500.0, "order_type": "LIMIT", "sl_price": 3350.0},
+            account_id=acc,
+        )
+        assert res["order"]["status"] == "SUBMITTED"
+        assert res["order"]["order_session"] == "AMO_PENDING"
+        assert res["order"]["sl_status"] == "PENDING_FILL"
+        assert mock_adapter.place_live_order.call_args[0][0]["is_amo"] is True
+

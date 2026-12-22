@@ -186,15 +186,16 @@ class AngelAdapter:
         product_in = str(order_data.get("product", "CNC")).upper()
         product_type = "DELIVERY" if product_in == "CNC" else "INTRADAY"
         otype_in = str(order_data.get("order_type", "MARKET")).upper()
+        is_amo = bool(order_data.get("is_amo", False))
         if otype_in == "SL":
             ordertype = "STOPLOSS_LIMIT"
             variety = "STOPLOSS"
         elif otype_in == "LIMIT":
             ordertype = "LIMIT"
-            variety = "NORMAL"
+            variety = "AMO" if is_amo else "NORMAL"
         else:
             ordertype = "MARKET"
-            variety = "NORMAL"
+            variety = "AMO" if is_amo else "NORMAL"
 
         price = float(order_data.get("price") or 0.0)
         trigger_price = float(order_data.get("trigger_price") or 0.0)
