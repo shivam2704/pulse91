@@ -6,12 +6,20 @@ Documentation: https://smartapi.angelone.in/docs
 """
 
 import logging
-from typing import Dict, Any, List, Optional
+import threading
+import time
+from typing import Dict, Any, List, Optional, Tuple
+import httpx
 import pyotp
 
 logger = logging.getLogger("angel_adapter")
 
+_SCRIP_MASTER_URL = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+
+
 class AngelAdapter:
+    _scrip_cache: Dict[str, str] = {}
+    _scrip_cache_ts: float = 0.0
     def __init__(
         self,
         api_key: Optional[str] = None,
@@ -30,52 +38,61 @@ class AngelAdapter:
         self._session_at = 0.0
         self.session_expired = False
         self.last_auth_error = None
+        self._holdings_cache: Optional[List[Dict[str, Any]]] = None
+        self._holdings_at: float = 0.0
+        self._funds_cache: Optional[Dict[str, Any]] = None
+        self._funds_at: float = 0.0
+        self._lock = threading.Lock()
 
     def get_client(self, force_refresh: bool = False):
         if not self.api_key or not self.client_code or not self.pin:
             raise ValueError("Angel One API Key, Client Code, and PIN are required.")
 
-        import time
-        if not force_refresh and self.client is not None and self.auth_token and (time.time() - self._session_at) < 21600:
-            return self.client
-
-        try:
-            from SmartApi import SmartConnect
-            self.client = SmartConnect(api_key=self.api_key)
-            
-            # Generate 6-digit TOTP
-            if self.totp_secret:
-                cleaned_totp = self.totp_secret.replace(" ", "").strip()
-                if len(cleaned_totp) == 6 and cleaned_totp.isdigit():
-                    otp = cleaned_totp
-                else:
-                    otp = pyotp.TOTP(cleaned_totp).now()
-            else:
-                raise ValueError("TOTP Secret or current 6-digit TOTP is required for Angel One login.")
-
-            data = self.client.generateSession(self.client_code, self.pin, otp)
-            if data and data.get("status"):
-                self.auth_token = data.get("data", {}).get("jwtToken")
-                self.feed_token = data.get("data", {}).get("feedToken")
-                self._session_at = time.time()
-                self.session_expired = False
-                self.last_auth_error = None
+        with self._lock:
+            if not force_refresh and self.client is not None and self.auth_token and (time.time() - self._session_at) < 21600:
                 return self.client
-            else:
-                msg = data.get("message", "SmartAPI session generation failed.") if data else "No response"
-                self.session_expired = True
-                self.last_auth_error = msg
-                raise ConnectionError(f"Angel One Login Failed: {msg}")
-        except Exception as e:
-            logger.error(f"Failed to authenticate Angel One SmartAPI: {e}")
-            raise
 
-    def get_holdings(self) -> List[Dict[str, Any]]:
+            try:
+                from SmartApi import SmartConnect
+                candidate = SmartConnect(api_key=self.api_key)
+
+                # Generate 6-digit TOTP
+                if self.totp_secret:
+                    cleaned_totp = self.totp_secret.replace(" ", "").strip()
+                    if len(cleaned_totp) == 6 and cleaned_totp.isdigit():
+                        otp = cleaned_totp
+                    else:
+                        otp = pyotp.TOTP(cleaned_totp).now()
+                else:
+                    raise ValueError("TOTP Secret or current 6-digit TOTP is required for Angel One login.")
+
+                data = candidate.generateSession(self.client_code, self.pin, otp)
+                if data and data.get("status"):
+                    self.auth_token = data.get("data", {}).get("jwtToken")
+                    self.feed_token = data.get("data", {}).get("feedToken")
+                    self.client = candidate
+                    self._session_at = time.time()
+                    self.session_expired = False
+                    self.last_auth_error = None
+                    return self.client
+                else:
+                    msg = data.get("message", "SmartAPI session generation failed.") if data else "No response"
+                    self.session_expired = True
+                    self.last_auth_error = msg
+                    raise ConnectionError(f"Angel One Login Failed: {msg}")
+            except Exception as e:
+                logger.error(f"Failed to authenticate Angel One SmartAPI: {e}")
+                raise
+
+    def get_holdings(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        now = time.time()
+        if not force_refresh and self._holdings_cache is not None and (now - self._holdings_at) < 30.0:
+            return self._holdings_cache
         client = self.get_client()
         try:
             res = client.holding()
             if isinstance(res, dict) and res.get("status"):
-                data = res.get("data", [])
+                data = res.get("data") or []
                 formatted = []
                 for h in data:
                     qty = int(h.get("totalqty", h.get("quantity", 0)))
@@ -85,7 +102,7 @@ class AngelAdapter:
                     cur_val = round(qty * ltp, 2)
                     pnl = round(cur_val - invested, 2)
                     pnl_pct = round((pnl / invested * 100) if invested > 0 else 0.0, 2)
-                    
+
                     formatted.append({
                         "symbol": h.get("tradingsymbol", "STOCK"),
                         "company_name": h.get("tradingsymbol", "STOCK"),
@@ -97,25 +114,136 @@ class AngelAdapter:
                         "unrealized_pnl": pnl,
                         "pnl_pct": pnl_pct,
                         "product": h.get("producttype", "CNC"),
-                        "date_bought": "2026-11-01"
+                        "date_bought": "LIVE",
                     })
+                self._holdings_cache = formatted
+                self._holdings_at = now
                 return formatted
+            self._holdings_cache = []
+            self._holdings_at = now
             return []
         except Exception as e:
             logger.error(f"Angel One get_holdings error: {e}")
+            if self._holdings_cache is not None:
+                return self._holdings_cache
             raise
 
-    def get_funds(self) -> Dict[str, Any]:
+    def get_funds(self, force_refresh: bool = False) -> Dict[str, Any]:
+        now = time.time()
+        if not force_refresh and self._funds_cache is not None and (now - self._funds_at) < 30.0:
+            return self._funds_cache
         client = self.get_client()
         try:
             res = client.rmsLimit()
             if isinstance(res, dict) and res.get("status"):
-                data = res.get("data", {})
+                data = res.get("data") or {}
                 avail = float(data.get("net", data.get("availablecash", 0.0)))
-                return {"available_cash": avail}
-            return {"available_cash": 0.0}
+                out = {"available_cash": avail}
+                self._funds_cache = out
+                self._funds_at = now
+                return out
+            return self._funds_cache or {"available_cash": 0.0}
         except Exception as e:
             logger.error(f"Angel One get_funds error: {e}")
-            return {"available_cash": 0.0}
+            return self._funds_cache or {"available_cash": 0.0}
+
+    def fetch_live_holdings(self) -> List[Dict[str, Any]]:
+        return self.get_holdings()
+
+    def _resolve_symbol_token(self, symbol: str) -> Tuple[str, str]:
+        """Resolves NSE equity symbol (e.g. RELIANCE) to (RELIANCE-EQ, token) via 24h bounded cache."""
+        clean = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
+        tsym = clean if clean.endswith("-EQ") else f"{clean}-EQ"
+
+        now = time.time()
+        if not AngelAdapter._scrip_cache or (now - AngelAdapter._scrip_cache_ts) > 86400:
+            try:
+                with httpx.Client(timeout=15.0) as client:
+                    resp = client.get(_SCRIP_MASTER_URL)
+                    resp.raise_for_status()
+                    rows = resp.json()
+                    if isinstance(rows, list):
+                        eq_map = {}
+                        for r in rows:
+                            if r.get("exch_seg") == "NSE" and str(r.get("symbol", "")).endswith("-EQ"):
+                                eq_map[str(r["symbol"]).upper()] = str(r["token"])
+                        if eq_map:
+                            AngelAdapter._scrip_cache = eq_map
+                            AngelAdapter._scrip_cache_ts = now
+            except Exception as e:
+                logger.error(f"Angel One ScripMaster fetch failed: {e}")
+
+        token = AngelAdapter._scrip_cache.get(tsym)
+        if not token:
+            raise ValueError(f"Angel One symbol token not found for {tsym} on NSE.")
+        return tsym, token
+
+    def place_live_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Places a live NSE equity order via Angel One SmartAPI."""
+        client = self.get_client()
+        tsym, token = self._resolve_symbol_token(str(order_data["symbol"]))
+        side = str(order_data.get("side", "BUY")).upper()
+        product_in = str(order_data.get("product", "CNC")).upper()
+        product_type = "DELIVERY" if product_in == "CNC" else "INTRADAY"
+        otype_in = str(order_data.get("order_type", "MARKET")).upper()
+        if otype_in == "SL":
+            ordertype = "STOPLOSS_LIMIT"
+            variety = "STOPLOSS"
+        elif otype_in == "LIMIT":
+            ordertype = "LIMIT"
+            variety = "NORMAL"
+        else:
+            ordertype = "MARKET"
+            variety = "NORMAL"
+
+        price = float(order_data.get("price") or 0.0)
+        trigger_price = float(order_data.get("trigger_price") or 0.0)
+        tag = str(order_data.get("tag") or "")[:20]
+
+        orderparams = {
+            "variety": variety,
+            "tradingsymbol": tsym,
+            "symboltoken": token,
+            "transactiontype": side,
+            "exchange": "NSE",
+            "ordertype": ordertype,
+            "producttype": product_type,
+            "duration": "DAY",
+            "price": str(round(price, 2)) if price > 0 else "0",
+            "squareoff": "0",
+            "stoploss": "0",
+            "quantity": str(int(order_data["quantity"])),
+        }
+        if trigger_price > 0:
+            orderparams["triggerprice"] = str(round(trigger_price, 2))
+        if tag:
+            orderparams["ordertag"] = tag
+
+        order_id = client.placeOrder(orderparams)
+        if not order_id:
+            raise RuntimeError("Angel One placeOrder returned empty order ID.")
+        return {"order_id": str(order_id), "broker": "Angel One", "status": "SUBMITTED"}
+
+    def place_sl_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Places a broker-native STOPLOSS_LIMIT sell order on Angel One."""
+        trig = float(order_data.get("trigger_price") or order_data.get("price") or 0.0)
+        limit_px = round(trig * 0.995, 2) if trig > 0 else 0.0
+        return self.place_live_order({
+            **order_data,
+            "side": "SELL",
+            "order_type": "SL",
+            "trigger_price": trig,
+            "price": limit_px,
+        })
+
+    def get_order_book(self) -> List[Dict[str, Any]]:
+        client = self.get_client()
+        try:
+            res = client.orderBook()
+            if isinstance(res, dict) and res.get("status"):
+                return res.get("data") or []
+        except Exception as e:
+            logger.error(f"Angel One orderBook error: {e}")
+        return []
 
 angel_adapter = AngelAdapter()

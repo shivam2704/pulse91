@@ -150,24 +150,8 @@ export default function App() {
     }
   };
 
-  // Sync Auth session on mount & handle OAuth popup callback if inside popup
+  // Sync Auth session on mount
   useEffect(() => {
-    const isOAuthPopup = window.opener && window.location.search.includes('oauth_popup=1');
-    if (isOAuthPopup) {
-      getCurrentUser()
-        .then(() => {
-          setTimeout(() => {
-            window.opener.postMessage({ type: 'PULSE91_OAUTH_COMPLETE' }, window.location.origin);
-            window.close();
-          }, 300);
-        })
-        .catch(() => {
-          window.opener.postMessage({ type: 'PULSE91_OAUTH_COMPLETE' }, window.location.origin);
-          window.close();
-        });
-      return;
-    }
-
     getCurrentUser()
       .then(async (user) => {
         if (user && isSessionExpiredByInactivity()) {

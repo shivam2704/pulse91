@@ -268,3 +268,29 @@ def test_news_sentiment_and_tradingagents_prompt():
     prompt = svc._build_prompt(telemetry)
     assert "Bull Researcher" in prompt and "Bear Researcher" in prompt
 
+
+def test_angel_adapter_place_order_and_sl():
+    from unittest.mock import MagicMock, patch
+    from core.brokers.angel import AngelAdapter
+
+    AngelAdapter._scrip_cache = {"RELIANCE-EQ": "2885"}
+    AngelAdapter._scrip_cache_ts = 9999999999.0
+
+    adapter = AngelAdapter(api_key="k", client_code="S123", pin="1234", totp_secret="JBSWY3DPEHPK3PXP")
+    mock_client = MagicMock()
+    mock_client.placeOrder.side_effect = ["ANG_ORD_1", "ANG_SL_1"]
+
+    with patch.object(adapter, "get_client", return_value=mock_client):
+        res = adapter.place_live_order({
+            "symbol": "RELIANCE",
+            "quantity": 2,
+            "side": "BUY",
+            "product": "CNC",
+            "order_type": "MARKET",
+            "tag": "p91_abc123",
+        })
+        assert res["order_id"] == "ANG_ORD_1"
+        sl_res = adapter.place_sl_order({"symbol": "RELIANCE", "quantity": 2, "trigger_price": 1200.0, "product": "CNC"})
+        assert sl_res["order_id"] == "ANG_SL_1"
+        assert mock_client.placeOrder.call_count == 2
+

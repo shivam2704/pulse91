@@ -129,12 +129,14 @@ export async function signInWithGoogle() {
         const { data: sessionData } = await supabase.auth.getSession();
         if (sessionData?.session) {
           cachedSession = sessionData.session;
+          touchActivity();
           resolve(sessionData.session);
         } else {
           setTimeout(async () => {
             const { data: retryData } = await supabase.auth.getSession();
             if (retryData?.session) {
               cachedSession = retryData.session;
+              touchActivity();
               resolve(retryData.session);
             } else {
               reject(new Error('Authentication completed, please refresh if session did not update.'));

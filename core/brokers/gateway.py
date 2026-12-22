@@ -279,41 +279,45 @@ class BrokerEngine:
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = sess["broker_name"].lower()
             acc_id = sess["account_id"]
+            # Never leak Sandbox cash/holdings into LIVE_DEMAT overview if live sync errors
+            active_holdings = []
+            current_cash = 0.0
             try:
                 if "groww" in b_name:
                     adapter = self.get_adapter(acc_id, "groww")
                     live_h = adapter.fetch_live_holdings()
-                    if live_h:
+                    if isinstance(live_h, list):
                         active_holdings = live_h
                     margins = adapter.fetch_live_margins()
-                    current_cash = margins.get("available_cash", current_cash)
+                    current_cash = float(margins.get("available_cash", 0.0))
                     broker_auth_expired = bool(getattr(adapter, "session_expired", False))
                     broker_auth_error = getattr(adapter, "last_auth_error", None)
                 elif "dhan" in b_name:
                     adapter = self.get_adapter(acc_id, "dhan")
                     live_h = adapter.get_holdings()
-                    if live_h:
+                    if isinstance(live_h, list):
                         active_holdings = live_h
                     funds = adapter.get_funds()
-                    current_cash = funds.get("available_cash", current_cash)
+                    current_cash = float(funds.get("available_cash", 0.0))
                 elif "zerodha" in b_name or "kite" in b_name:
                     adapter = self.get_adapter(acc_id, "zerodha")
                     live_h = adapter.get_holdings()
-                    if live_h:
+                    if isinstance(live_h, list):
                         active_holdings = live_h
                     funds = adapter.get_funds()
-                    current_cash = funds.get("available_cash", current_cash)
+                    current_cash = float(funds.get("available_cash", 0.0))
                 elif "angel" in b_name:
                     adapter = self.get_adapter(acc_id, "angel")
                     live_h = adapter.get_holdings()
-                    if live_h:
+                    if isinstance(live_h, list):
                         active_holdings = live_h
                     funds = adapter.get_funds()
-                    current_cash = funds.get("available_cash", current_cash)
+                    current_cash = float(funds.get("available_cash", 0.0))
+                    broker_auth_expired = bool(getattr(adapter, "session_expired", False))
+                    broker_auth_error = getattr(adapter, "last_auth_error", None)
             except Exception as e:
                 print(f"Broker live sync note ({sess['broker_name']}):", e)
-                active_holdings = sess["holdings"]
-                current_cash = sess["available_cash"]
+                broker_auth_error = str(e)
 
         holdings_data = []
         total_invested = 0.0
@@ -561,7 +565,9 @@ class BrokerEngine:
             return None, "PROTECTED"
 
         import time
-        adapter = self.get_adapter(sess["account_id"], "groww")
+        b_name = (sess.get("broker_name") or "").lower()
+        broker_key = "angel" if "angel" in b_name else "groww"
+        adapter = self.get_adapter(sess["account_id"], broker_key)
         sl_payload = {
             "symbol": symbol,
             "quantity": quantity,
@@ -697,9 +703,10 @@ class BrokerEngine:
         broker_order_id = None
         if sess["active_mode"] == "LIVE_DEMAT":
             b_name = (sess["broker_name"] or "").lower()
-            if "groww" in b_name:
+            broker_key = "angel" if "angel" in b_name else ("groww" if "groww" in b_name else None)
+            if broker_key:
                 try:
-                    broker_res = self.get_adapter(acc_id, "groww").place_live_order({
+                    broker_res = self.get_adapter(acc_id, broker_key).place_live_order({
                         "symbol": symbol,
                         "quantity": quantity,
                         "side": side,
@@ -729,7 +736,7 @@ class BrokerEngine:
                     raise
             else:
                 self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
-                raise ValueError(f"Live order routing is currently enabled for Groww only; {sess['broker_name']} is in read-only sync mode.")
+                raise ValueError(f"Live order routing is enabled for Groww and Angel One; {sess['broker_name']} is in read-only sync mode.")
 
         self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -947,8 +954,10 @@ class BrokerEngine:
 
         # 2. Check Demat holdings (Sell CNC)
         holdings_pool = sess["holdings"]
-        if sess["active_mode"] == "LIVE_DEMAT" and "groww" in (sess["broker_name"] or "").lower():
-            live_h = self.get_adapter(sess["account_id"], "groww").fetch_live_holdings()
+        b_name_hold = (sess["broker_name"] or "").lower()
+        hold_key = "angel" if "angel" in b_name_hold else ("groww" if "groww" in b_name_hold else None)
+        if sess["active_mode"] == "LIVE_DEMAT" and hold_key:
+            live_h = self.get_adapter(sess["account_id"], hold_key).fetch_live_holdings()
             if live_h:
                 holdings_pool = live_h
 
@@ -963,8 +972,9 @@ class BrokerEngine:
             order_id = f"ORD_SELL_{uuid.uuid4().hex[:8].upper()}_{sym}"
             if sess["active_mode"] == "LIVE_DEMAT":
                 b_name = (sess["broker_name"] or "").lower()
-                if "groww" in b_name:
-                    broker_res = self.get_adapter(sess["account_id"], "groww").place_live_order({
+                broker_key = "angel" if "angel" in b_name else ("groww" if "groww" in b_name else None)
+                if broker_key:
+                    broker_res = self.get_adapter(sess["account_id"], broker_key).place_live_order({
                         "symbol": sym,
                         "quantity": qty,
                         "side": "SELL",
@@ -977,7 +987,7 @@ class BrokerEngine:
                         if bid:
                             order_id = str(bid)
                 else:
-                    raise ValueError(f"Live sell routing is currently enabled for Groww only; {sess['broker_name']} is in read-only sync mode.")
+                    raise ValueError(f"Live sell routing is enabled for Groww and Angel One; {sess['broker_name']} is in read-only sync mode.")
 
             if sess["active_mode"] == "SANDBOX":
                 sess["available_cash"] += settled_amt

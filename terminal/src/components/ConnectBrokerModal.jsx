@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, ShieldCheck, Key, Lock, ArrowRight, ExternalLink, CheckCircle, AlertCircle, User, Smartphone } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, ShieldCheck, Key, Lock, ArrowRight, ExternalLink, CheckCircle, AlertCircle, User, Smartphone, Eye, EyeOff } from 'lucide-react';
 import { api } from '../services/api';
 
 const BROKERS_CONFIG = {
@@ -10,7 +10,7 @@ const BROKERS_CONFIG = {
     portalUrl: 'https://groww.in/trade-api',
     helpGuide: 'Go to groww.in/trade-api -> Generate API Key & Secret (daily approval) OR TOTP API Key + TOTP Secret (auto-rotates daily).',
     fields: [
-      { key: 'apiKey', label: 'Groww API Key (JWT Header)', placeholder: 'Paste eyJraWQiOi... token', type: 'text', icon: Key },
+      { key: 'apiKey', label: 'Groww API Key (JWT Header)', placeholder: 'Paste eyJraWQiOi... token', type: 'password', icon: Key },
       { key: 'apiSecret', label: 'Groww API Secret (Optional if TOTP Secret given)', placeholder: 'Paste 32-char Secret Key', type: 'password', icon: Lock, optional: true },
       { key: 'totp', label: 'Groww TOTP Secret (Optional — Auto-Daily Rotation)', placeholder: 'Base32 TOTP secret for zero-relogin rotation', type: 'password', icon: Smartphone, optional: true }
     ]
@@ -33,7 +33,7 @@ const BROKERS_CONFIG = {
     portalUrl: 'https://kite.trade',
     helpGuide: 'kite.trade -> Create App -> Copy API Key, Secret and morning Access Token.',
     fields: [
-      { key: 'apiKey', label: 'Kite API Key', placeholder: 'e.g. 2s8f09d8f...', type: 'text', icon: Key },
+      { key: 'apiKey', label: 'Kite API Key', placeholder: 'e.g. 2s8f09d8f...', type: 'password', icon: Key },
       { key: 'accessToken', label: 'Kite Access Token (or Daily Request Token)', placeholder: 'Paste daily access_token...', type: 'password', icon: Lock },
       { key: 'apiSecret', label: 'Kite API Secret (Optional if token provided)', placeholder: 'Paste API Secret...', type: 'password', icon: Lock }
     ]
@@ -41,16 +41,25 @@ const BROKERS_CONFIG = {
   AngelOne: {
     id: 'AngelOne',
     name: 'Angel One SmartAPI',
-    tagline: 'Official smartapi-python (Client Code + MPIN + TOTP)',
+    tagline: 'Official smartapi-python (Client ID + MPIN + TOTP)',
     portalUrl: 'https://smartapi.angelone.in',
-    helpGuide: 'smartapi.angelone.in -> Create App -> Use Client Code, MPIN and 6-digit Authenticator TOTP.',
+    helpGuide: 'smartapi.angelone.in -> My Apps (API Key) & Enable TOTP (Base32 Secret) -> enter Angel Client ID & 4-digit MPIN.',
     fields: [
-      { key: 'apiKey', label: 'SmartAPI Key', placeholder: 'Paste SmartAPI App Key...', type: 'text', icon: Key },
-      { key: 'clientId', label: 'Angel Client Code', placeholder: 'e.g. S123456', type: 'text', icon: User },
-      { key: 'pin', label: 'Angel MPIN / Password', placeholder: '4 or 6-digit MPIN', type: 'password', icon: Lock },
-      { key: 'totp', label: 'TOTP Secret Key or 6-Digit Code', placeholder: 'e.g. 123456 or Base32 Secret', type: 'text', icon: Smartphone }
+      { key: 'apiKey', label: 'SmartAPI Key', placeholder: 'Paste SmartAPI App Key...', type: 'password', icon: Key },
+      { key: 'clientId', label: 'Angel Client ID (from Profile)', placeholder: 'e.g. S123456', type: 'text', icon: User },
+      { key: 'pin', label: 'Angel Trading MPIN', placeholder: '4-digit Angel One MPIN', type: 'password', icon: Lock },
+      { key: 'totp', label: 'TOTP Base32 Secret or 6-Digit Code', placeholder: 'Paste Base32 Secret from Enable TOTP', type: 'password', icon: Smartphone }
     ]
   }
+};
+
+const normalizeBrokerKey = (name) => {
+  const s = (name || '').toLowerCase();
+  if (s.includes('angel')) return 'AngelOne';
+  if (s.includes('dhan')) return 'DhanHQ';
+  if (s.includes('zerodha') || s.includes('kite')) return 'Zerodha';
+  if (s.includes('groww')) return 'Groww';
+  return null;
 };
 
 export default function ConnectBrokerModal({
@@ -63,7 +72,8 @@ export default function ConnectBrokerModal({
   currentUser,
   onOpenAuthModal
 }) {
-  const [selectedBroker, setSelectedBroker] = useState('Groww');
+  const activeBrokerKey = normalizeBrokerKey(activeBroker);
+  const [selectedBroker, setSelectedBroker] = useState(activeBrokerKey || 'Groww');
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -74,6 +84,20 @@ export default function ConnectBrokerModal({
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
+  const [revealedFields, setRevealedFields] = useState({});
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [showUpdateForm, setShowUpdateForm] = useState(false);
+
+  const isConnectedSelected = activeMode === 'LIVE_DEMAT' && activeBrokerKey === selectedBroker;
+
+  useEffect(() => {
+    if (isOpen && activeBrokerKey) {
+      setSelectedBroker(activeBrokerKey);
+      setStatusMessage(null);
+      setFieldErrors({});
+      setShowUpdateForm(false);
+    }
+  }, [isOpen, activeBrokerKey]);
 
   if (!isOpen) return null;
 
@@ -81,21 +105,33 @@ export default function ConnectBrokerModal({
 
   const handleInputChange = (fieldKey, value) => {
     setFormData((prev) => ({ ...prev, [fieldKey]: value }));
+    if (fieldErrors[fieldKey]) {
+      setFieldErrors((prev) => ({ ...prev, [fieldKey]: false }));
+    }
   };
 
   const handleConnect = async (e) => {
     e.preventDefault();
+    const missing = currentBroker.fields.filter((f) => !f.optional && !(formData[f.key] || '').trim());
+    if (missing.length > 0) {
+      const errs = {};
+      missing.forEach((f) => { errs[f.key] = true; });
+      setFieldErrors(errs);
+      setStatusMessage({ type: 'error', text: `Please fill required field(s): ${missing.map((f) => f.label).join(', ')}` });
+      return;
+    }
+    setFieldErrors({});
     setIsSubmitting(true);
     setStatusMessage(null);
 
     const payload = {
       broker: selectedBroker,
-      api_key: formData.apiKey || formData.clientId,
-      api_secret: formData.apiSecret || formData.accessToken,
-      client_id: formData.clientId,
-      access_token: formData.accessToken,
-      pin: formData.pin,
-      totp_secret: formData.totp
+      api_key: (formData.apiKey || formData.clientId || '').trim(),
+      api_secret: (formData.apiSecret || formData.accessToken || '').trim(),
+      client_id: (formData.clientId || '').trim(),
+      access_token: (formData.accessToken || '').trim(),
+      pin: (formData.pin || '').trim(),
+      totp_secret: (formData.totp || '').trim()
     };
 
     try {
@@ -215,19 +251,63 @@ export default function ConnectBrokerModal({
               </div>
             </div>
 
+            {/* Active Connection Summary (hides empty inputs unless user clicks Update Credentials) */}
+            {isConnectedSelected && !showUpdateForm ? (
+              <div className="mt-4 space-y-3">
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3.5 text-xs flex items-start gap-2.5 text-emerald-300">
+                  <CheckCircle className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                  <div>
+                    <p className="font-semibold">Connected to {currentBroker.name}</p>
+                    <p className="text-[11px] text-emerald-300/80 mt-1 leading-relaxed">
+                      Your credentials are encrypted with Fernet in the server vault and never sent back to the browser.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleDisconnect}
+                    className="px-3.5 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Disconnect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowUpdateForm(true)}
+                    className="px-3.5 py-2 bg-[#161e30] hover:bg-[#1e2940] text-gray-200 border border-[#24304a] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Update Credentials
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
             {/* Broker Meta & Official Docs Link */}
             <div className="mt-3.5 bg-[#101625] border border-[#1b2538] rounded-lg p-3 text-xs">
               <div className="flex items-center justify-between text-gray-200 font-semibold mb-1">
                 <span>{currentBroker.name}</span>
-                <a
-                  href={currentBroker.portalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-blue-400 hover:underline"
-                >
-                  <span>API Portal</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="flex items-center gap-3">
+                  {isConnectedSelected && (
+                    <button
+                      type="button"
+                      onClick={() => setShowUpdateForm(false)}
+                      className="text-[11px] text-gray-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <a
+                    href={currentBroker.portalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 text-[11px] text-blue-400 hover:underline"
+                  >
+                    <span>API Portal</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </div>
               <p className="text-[11px] text-gray-400 leading-relaxed">
                 {currentBroker.helpGuide}
@@ -240,21 +320,42 @@ export default function ConnectBrokerModal({
                 const IconComponent = field.icon;
                 return (
                   <div key={field.key}>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1">
-                      {field.label}
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-gray-300">
+                        {field.label}
+                        {!field.optional && (
+                          <span className="text-rose-400 ml-1" title="Mandatory">*</span>
+                        )}
+                      </label>
+                      {field.optional && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded text-gray-400 bg-[#141b2c]">
+                          Optional
+                        </span>
+                      )}
+                    </div>
                     <div className="relative flex items-center">
                       <div className="absolute left-3 text-gray-500 pointer-events-none">
                         <IconComponent className="w-4 h-4" />
                       </div>
                       <input
-                        type={field.type}
+                        type={field.type === 'password' && revealedFields[field.key] ? 'text' : field.type}
                         value={formData[field.key] || ''}
                         onChange={(e) => handleInputChange(field.key, e.target.value)}
                         placeholder={field.placeholder}
                         required={!field.optional}
-                        className="w-full bg-[#121724] border border-[#1e2638] rounded-lg pl-9 pr-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500/80 font-mono transition-colors"
+                        autoComplete="off"
+                        className={`w-full bg-[#121724] border ${fieldErrors[field.key] ? 'border-rose-500/80' : 'border-[#1e2638]'} rounded-lg pl-9 ${field.type === 'password' ? 'pr-9' : 'pr-3'} py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500/80 font-mono transition-colors`}
                       />
+                      {field.type === 'password' && (
+                        <button
+                          type="button"
+                          onClick={() => setRevealedFields((prev) => ({ ...prev, [field.key]: !prev[field.key] }))}
+                          aria-label={revealedFields[field.key] ? `Hide ${field.label}` : `Show ${field.label}`}
+                          className="absolute right-2.5 text-gray-500 hover:text-gray-300 cursor-pointer"
+                        >
+                          {revealedFields[field.key] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -299,6 +400,8 @@ export default function ConnectBrokerModal({
                 </button>
               </div>
             </form>
+            </>
+            )}
           </>
         )}
       </div>
