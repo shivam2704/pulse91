@@ -100,13 +100,17 @@ export default function OrderExecutionModal({
   const effectiveTarget = targetPrice === '' ? targetDefault : (Number(targetPrice) || targetDefault);
 
   const totalInvestment = Math.round(effectiveExecPrice * effectiveQty);
-  const slDiff = ltp - effectiveSl;
-  const slPct = ltp > 0 ? ((effectiveSl - ltp) / ltp) * 100 : 0;
+  const entryPrice = effectiveExecPrice > 0 ? effectiveExecPrice : ltp;
+  const slDiff = entryPrice - effectiveSl;
+  const slPct = entryPrice > 0 ? ((effectiveSl - entryPrice) / entryPrice) * 100 : 0;
   const maxLossINR = Math.round(slDiff * effectiveQty);
+  const isSlInvalid = gttEnabled && entryPrice > 0 && effectiveSl >= entryPrice;
 
-  const targetDiff = effectiveTarget - ltp;
-  const targetPct = ltp > 0 ? ((effectiveTarget - ltp) / ltp) * 100 : 0;
+  const targetDiff = effectiveTarget - entryPrice;
+  const targetPct = entryPrice > 0 ? ((effectiveTarget - entryPrice) / entryPrice) * 100 : 0;
   const maxProfitINR = Math.round(targetDiff * effectiveQty);
+  const isTargetInvalid = gttEnabled && entryPrice > 0 && effectiveTarget <= entryPrice;
+  const hasInvalidGtt = isSlInvalid || isTargetInvalid;
 
   const hasSufficientFunds = (availableCash !== undefined && availableCash !== null ? availableCash : 10000) >= totalInvestment;
 
@@ -115,6 +119,17 @@ export default function OrderExecutionModal({
     const finalQty = Math.max(1, parseInt(quantity, 10) || 1);
     const finalSl = Number(slPrice) || slDefault;
     const finalTarget = Number(targetPrice) || targetDefault;
+
+    if (gttEnabled && entryPrice > 0) {
+      if (finalSl >= entryPrice) {
+        setSubmitError(`Stop-Loss (₹${finalSl.toFixed(2)}) must be below entry price (₹${entryPrice.toFixed(2)}).`);
+        return;
+      }
+      if (finalTarget <= entryPrice) {
+        setSubmitError(`Target 1 (₹${finalTarget.toFixed(2)}) must be above entry price (₹${entryPrice.toFixed(2)}).`);
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -155,28 +170,28 @@ export default function OrderExecutionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto overscroll-contain shadow-2xl p-4 sm:p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-[#1b2336]">
-          <div className="flex items-center gap-2.5">
-            <span className={`p-2 rounded-lg border ${
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overscroll-contain">
+      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[94dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Header (pinned) */}
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-b border-[#1b2336]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className={`p-2 rounded-lg border shrink-0 ${
               receipt
                 ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
                 : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
             }`}>
               {receipt ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <ShoppingCart className="w-4 h-4" />}
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
                   {receipt ? 'Order Executed & Filled! 🚀' : 'Execute Demat Order'}
                 </h3>
-                <span className="text-[10px] font-mono bg-[#161f30] text-gray-300 border border-[#24314c] px-2 py-0.5 rounded">
+                <span className="text-[10px] font-mono bg-[#161f30] text-gray-300 border border-[#24314c] px-2 py-0.5 rounded shrink-0">
                   {stock.symbol}
                 </span>
               </div>
-              <p className="text-xs text-gray-400 font-mono mt-0.5">
+              <p className="text-[11px] sm:text-xs text-gray-400 font-mono mt-0.5 truncate">
                 {receipt
                   ? `Executed in Demat Portfolio • Ref: ${receipt.orderId}`
                   : <>Current Market Price: <strong className="text-white font-bold">₹{ltp?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></>
@@ -185,8 +200,9 @@ export default function OrderExecutionModal({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] text-gray-400 hover:text-white transition-colors"
+            className="shrink-0 p-1.5 rounded-lg bg-[#161d2d] hover:bg-[#20293d] text-gray-400 hover:text-white transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -194,7 +210,7 @@ export default function OrderExecutionModal({
 
         {/* RECEIPT VIEW */}
         {receipt ? (
-          <div className="mt-4 space-y-4 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-5 sm:py-4 space-y-4 text-xs">
             {/* Status card */}
             <div className="p-3.5 bg-emerald-950/20 border border-emerald-500/30 rounded-xl space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -278,271 +294,313 @@ export default function OrderExecutionModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-xs">
-            {submitError && (
-              <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-300 text-xs font-mono">
-                ⚠️ {submitError}
-              </div>
-            )}
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 space-y-2.5">
+              {submitError && (
+                <div className="p-2 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-300 text-xs font-mono">
+                  ⚠️ {submitError}
+                </div>
+              )}
 
-            {/* 1. Product Type Selector */}
-            <div>
-              <label className="text-gray-400 font-semibold block mb-1.5">Product Type</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setProduct('CNC')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
-                    product === 'CNC'
-                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
-                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  <div>
-                    <span className="block font-bold">CNC</span>
-                    <span className="text-[10px] opacity-75">Delivery (Hold in Demat)</span>
-                  </div>
-                  {product === 'CNC' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProduct('MIS')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
-                    product === 'MIS'
-                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
-                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  <div>
-                    <span className="block font-bold">MIS</span>
-                    <span className="text-[10px] opacity-75">Intraday (Square off 15:15)</span>
-                  </div>
-                  {product === 'MIS' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
-                </button>
+              {/* 1. Product Type Selector */}
+              <div>
+                <label className="text-gray-400 font-semibold block mb-1">Product Type</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProduct('CNC')}
+                    className={`py-1.5 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
+                      product === 'CNC'
+                        ? 'bg-blue-500/15 border-blue-500 text-blue-300'
+                        : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    <div>
+                      <span className="block font-bold leading-tight">CNC</span>
+                      <span className="text-[10px] opacity-75">Delivery (Hold in Demat)</span>
+                    </div>
+                    {product === 'CNC' && <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></div>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProduct('MIS')}
+                    className={`py-1.5 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
+                      product === 'MIS'
+                        ? 'bg-blue-500/15 border-blue-500 text-blue-300'
+                        : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    <div>
+                      <span className="block font-bold leading-tight">MIS</span>
+                      <span className="text-[10px] opacity-75">Intraday (Square off 15:15)</span>
+                    </div>
+                    {product === 'MIS' && <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></div>}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* 1b. Order Type (MARKET / LIMIT) & Limit Price */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-gray-400 font-semibold">Order Type</label>
-                {isLiveAfterHours && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    After-Hours AMO • LIMIT Required
-                  </span>
+              {/* 1b. Order Type (MARKET / LIMIT) & Limit Price */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                  <label className="text-gray-400 font-semibold">Order Type</label>
+                  {isLiveAfterHours && (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      After-Hours AMO • LIMIT Required
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isLiveAfterHours}
+                    onClick={() => setOrderType('MARKET')}
+                    className={`py-1.5 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between ${
+                      isLiveAfterHours
+                        ? 'bg-[#0e131e] border-[#192030] text-gray-600 cursor-not-allowed opacity-60'
+                        : orderType === 'MARKET'
+                        ? 'bg-blue-500/15 border-blue-500 text-blue-300 cursor-pointer'
+                        : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200 cursor-pointer'
+                    }`}
+                  >
+                    <div>
+                      <span className="block font-bold leading-tight">MARKET</span>
+                      <span className="text-[10px] opacity-75">Execute at live LTP</span>
+                    </div>
+                    {orderType === 'MARKET' && <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></div>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderType('LIMIT')}
+                    className={`py-1.5 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
+                      orderType === 'LIMIT'
+                        ? 'bg-blue-500/15 border-blue-500 text-blue-300'
+                        : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    <div>
+                      <span className="block font-bold leading-tight">LIMIT</span>
+                      <span className="text-[10px] opacity-75">Cap max buy price</span>
+                    </div>
+                    {orderType === 'LIMIT' && <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></div>}
+                  </button>
+                </div>
+                {orderType === 'LIMIT' && (
+                  <div className="mt-2">
+                    <label className="text-gray-400 font-semibold block mb-1">Limit Price (₹)</label>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0.05"
+                      value={limitPrice}
+                      onChange={(e) => setLimitPrice(e.target.value)}
+                      onBlur={() => {
+                        if (!limitPrice || Number(limitPrice) <= 0) {
+                          setLimitPrice(Number(ltp.toFixed(2)));
+                        }
+                      }}
+                      className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold focus:outline-none focus:border-blue-500 text-sm"
+                    />
+                  </div>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={isLiveAfterHours}
-                  onClick={() => setOrderType('MARKET')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between ${
-                    isLiveAfterHours
-                      ? 'bg-[#0e131e] border-[#192030] text-gray-600 cursor-not-allowed opacity-60'
-                      : orderType === 'MARKET'
-                      ? 'bg-blue-500/15 border-blue-500 text-blue-300 cursor-pointer'
-                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200 cursor-pointer'
-                  }`}
-                >
-                  <div>
-                    <span className="block font-bold">MARKET</span>
-                    <span className="text-[10px] opacity-75">Execute at live LTP</span>
-                  </div>
-                  {orderType === 'MARKET' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderType('LIMIT')}
-                  className={`py-2 px-3 rounded-lg font-semibold border transition-all text-left flex items-center justify-between cursor-pointer ${
-                    orderType === 'LIMIT'
-                      ? 'bg-blue-500/15 border-blue-500 text-blue-300'
-                      : 'bg-[#121724] border-[#1e2638] text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  <div>
-                    <span className="block font-bold">LIMIT</span>
-                    <span className="text-[10px] opacity-75">Cap max buy price</span>
-                  </div>
-                  {orderType === 'LIMIT' && <div className="w-2 h-2 rounded-full bg-blue-500"></div>}
-                </button>
-              </div>
-              {orderType === 'LIMIT' && (
-                <div className="mt-2">
-                  <label className="text-gray-400 font-semibold block mb-1">Limit Price (₹)</label>
+
+              {/* 2. Quantity & Capital Calculator */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-gray-400 font-semibold block mb-1">Quantity (Shares)</label>
                   <input
                     type="number"
-                    step="0.05"
-                    min="0.05"
-                    value={limitPrice}
-                    onChange={(e) => setLimitPrice(e.target.value)}
+                    min="1"
+                    step="1"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
                     onBlur={() => {
-                      if (!limitPrice || Number(limitPrice) <= 0) {
-                        setLimitPrice(Number(ltp.toFixed(2)));
+                      if (!quantity || Number(quantity) <= 0) {
+                        setQuantity(10);
                       }
                     }}
-                    className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-2 text-white font-mono font-bold focus:outline-none focus:border-blue-500 text-sm"
+                    className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold focus:outline-none focus:border-emerald-500 text-sm"
                   />
                 </div>
-              )}
-            </div>
-
-            {/* 2. Quantity & Capital Calculator */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-gray-400 font-semibold block mb-1.5">Quantity (Shares)</label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                  onBlur={() => {
-                    if (!quantity || Number(quantity) <= 0) {
-                      setQuantity(10);
-                    }
-                  }}
-                  className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-2 text-white font-mono font-bold focus:outline-none focus:border-emerald-500 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-gray-400 font-semibold block mb-1.5">Required Margin / Cash</label>
-                <div className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-2 text-white font-mono font-bold text-sm flex items-center justify-between">
-                  <span>₹{totalInvestment.toLocaleString('en-IN')}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                    hasSufficientFunds ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
-                  }`}>
-                    {hasSufficientFunds ? 'Sufficient' : 'Insufficient'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Quantity Presets */}
-            <div className="flex items-center flex-wrap gap-1.5 -mt-2">
-              <span className="text-[10px] text-gray-500 font-semibold uppercase">Presets:</span>
-              {[5, 10, 25, 50, 100].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setQuantity(preset)}
-                  className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer ${
-                    quantity === preset
-                      ? 'bg-blue-500/15 text-blue-300 border-blue-500/40 font-bold'
-                      : 'bg-[#10141f] text-gray-400 border-[#1a2334] hover:text-white hover:bg-[#161d2d]'
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            {/* 3. Institutional Trade Plan & GTT Stop-Loss / Target */}
-            <div className="border border-[#1b2336] rounded-xl p-3 bg-[#0d121c] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-blue-400" />
-                  <span className="font-bold text-gray-200">Institutional Risk Protection (GTT OCO)</span>
-                  <InfoTooltip text="One-Cancels-Other bracket: automatically books profit at Target 1 or exits at Stop-Loss if triggered." />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setGttEnabled(!gttEnabled)}
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all cursor-pointer ${
-                    gttEnabled
-                      ? 'bg-blue-500/15 border-blue-500/40 text-blue-300 font-bold'
-                      : 'bg-gray-800 border-gray-700 text-gray-400'
-                  }`}
-                >
-                  {gttEnabled ? 'ENABLED' : 'DISABLED'}
-                </button>
-              </div>
-
-              {gttEnabled && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {/* Stop-Loss Input Card */}
-                  <div className="bg-[#090d15] p-2.5 rounded-lg border border-rose-500/20 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-gray-400 text-[11px] flex items-center gap-1">
-                        <TrendingDown className="w-3 h-3 text-rose-400" /> Stop-Loss
-                      </span>
-                      <span className="text-rose-400 font-mono font-bold text-[11px] bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.5 rounded">
-                        {slPct.toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="0.05"
-                        value={slPrice}
-                        onChange={(e) => setSlPrice(e.target.value)}
-                        onBlur={() => {
-                          if (!slPrice || Number(slPrice) <= 0) {
-                            setSlPrice(slDefault);
-                          }
-                        }}
-                        className="w-full bg-[#111723] border border-[#253147] rounded px-2.5 py-1.5 font-mono text-rose-400 font-bold text-xs focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
-                      <span>Risk Amount:</span>
-                      <strong className="text-rose-400 font-mono">-₹{Math.abs(maxLossINR).toLocaleString('en-IN')}</strong>
-                    </div>
-                  </div>
-
-                  {/* Target 1 Input Card */}
-                  <div className="bg-[#090d15] p-2.5 rounded-lg border border-emerald-500/20 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-gray-400 text-[11px] flex items-center gap-1">
-                        <TrendingUp className="w-3 h-3 text-emerald-400" /> Target 1
-                      </span>
-                      <span className="text-emerald-400 font-mono font-bold text-[11px] bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">
-                        +{targetPct.toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="0.05"
-                        value={targetPrice}
-                        onChange={(e) => setTargetPrice(e.target.value)}
-                        onBlur={() => {
-                          if (!targetPrice || Number(targetPrice) <= 0) {
-                            setTargetPrice(targetDefault);
-                          }
-                        }}
-                        className="w-full bg-[#111723] border border-[#253147] rounded px-2.5 py-1.5 font-mono text-emerald-400 font-bold text-xs focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
-                      <span>Expected Profit:</span>
-                      <strong className="text-emerald-400 font-mono">+₹{Math.abs(maxProfitINR).toLocaleString('en-IN')}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Non-blocking Earnings / Corporate Action Risk Guard */}
-            {upcomingEvents.length > 0 && (
-              <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl p-2.5 flex items-start gap-2 text-xs">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-amber-300">Event Risk Guard:</strong>{' '}
-                  <span className="text-gray-200 font-mono text-[11px]">
-                    {upcomingEvents[0].title} on {upcomingEvents[0].date} ({upcomingEvents[0].days_away === 0 ? 'Today' : `in ${upcomingEvents[0].days_away}d`})
-                  </span>
-                  <span className="block text-[10px] text-amber-300/80 mt-0.5">
-                    Higher overnight gap / volatility risk around event dates.
-                  </span>
+                  <label className="text-gray-400 font-semibold block mb-1">Required Margin / Cash</label>
+                  <div className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold text-sm flex items-center justify-between gap-2">
+                    <span>₹{totalInvestment.toLocaleString('en-IN')}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
+                      hasSufficientFunds ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                    }`}>
+                      {hasSufficientFunds ? 'Sufficient' : 'Insufficient'}
+                    </span>
+                  </div>
                 </div>
               </div>
-            )}
 
-            {/* 4. Order Execution Summary & Confirmation */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-[#1b2336] text-xs">
-              <div>
-                <div className="flex items-center gap-2">
+              {/* Quick Quantity Presets */}
+              <div className="flex items-center flex-wrap gap-1.5">
+                <span className="text-[10px] text-gray-500 font-semibold uppercase">Presets:</span>
+                {[5, 10, 25, 50, 100].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setQuantity(preset)}
+                    className={`text-[11px] font-mono px-2 py-0.5 rounded border transition-colors cursor-pointer ${
+                      quantity === preset
+                        ? 'bg-blue-500/15 text-blue-300 border-blue-500/40 font-bold'
+                        : 'bg-[#10141f] text-gray-400 border-[#1a2334] hover:text-white hover:bg-[#161d2d]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              {/* 3. Institutional Trade Plan & GTT Stop-Loss / Target */}
+              <div className="border border-[#1b2336] rounded-xl p-2.5 bg-[#0d121c] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span className="font-bold text-gray-200 truncate">Institutional Risk Protection (GTT OCO)</span>
+                    <InfoTooltip text="One-Cancels-Other bracket: automatically books profit at Target 1 or exits at Stop-Loss if triggered." />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGttEnabled(!gttEnabled)}
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all cursor-pointer shrink-0 ${
+                      gttEnabled
+                        ? 'bg-blue-500/15 border-blue-500/40 text-blue-300 font-bold'
+                        : 'bg-gray-800 border-gray-700 text-gray-400'
+                    }`}
+                  >
+                    {gttEnabled ? 'ENABLED' : 'DISABLED'}
+                  </button>
+                </div>
+
+                {gttEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {/* Stop-Loss Input Card */}
+                    <div className={`bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
+                      isSlInvalid ? 'border-amber-500/50' : 'border-rose-500/20'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-400 text-[11px] flex items-center gap-1">
+                          <TrendingDown className="w-3 h-3 text-rose-400" /> Stop-Loss
+                        </span>
+                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded ${
+                          isSlInvalid
+                            ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+                            : 'text-rose-400 bg-rose-500/10 border-rose-500/20'
+                        }`}>
+                          {slPct > 0 ? '+' : ''}{slPct.toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.05"
+                          value={slPrice}
+                          onChange={(e) => setSlPrice(e.target.value)}
+                          onBlur={() => {
+                            if (!slPrice || Number(slPrice) <= 0) {
+                              setSlPrice(slDefault);
+                            }
+                          }}
+                          className={`w-full bg-[#111723] border rounded px-2.5 py-1 font-mono font-bold text-xs focus:outline-none ${
+                            isSlInvalid
+                              ? 'border-amber-500/60 text-amber-400'
+                              : 'border-[#253147] text-rose-400'
+                          }`}
+                        />
+                      </div>
+                      {isSlInvalid ? (
+                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638]">
+                          Must be below ₹{entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
+                          <span>Risk Amount:</span>
+                          <strong className="text-rose-400 font-mono">-₹{Math.abs(maxLossINR).toLocaleString('en-IN')}</strong>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Target 1 Input Card */}
+                    <div className={`bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
+                      isTargetInvalid ? 'border-amber-500/50' : 'border-emerald-500/20'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-gray-400 text-[11px] flex items-center gap-1">
+                          <TrendingUp className="w-3 h-3 text-emerald-400" /> Target 1
+                        </span>
+                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded ${
+                          isTargetInvalid
+                            ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+                            : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                        }`}>
+                          {targetPct > 0 ? '+' : ''}{targetPct.toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.05"
+                          value={targetPrice}
+                          onChange={(e) => setTargetPrice(e.target.value)}
+                          onBlur={() => {
+                            if (!targetPrice || Number(targetPrice) <= 0) {
+                              setTargetPrice(targetDefault);
+                            }
+                          }}
+                          className={`w-full bg-[#111723] border rounded px-2.5 py-1 font-mono font-bold text-xs focus:outline-none ${
+                            isTargetInvalid
+                              ? 'border-amber-500/60 text-amber-400'
+                              : 'border-[#253147] text-emerald-400'
+                          }`}
+                        />
+                      </div>
+                      {isTargetInvalid ? (
+                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638]">
+                          Must be above ₹{entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
+                          <span>Expected Profit:</span>
+                          <strong className="text-emerald-400 font-mono">+₹{Math.abs(maxProfitINR).toLocaleString('en-IN')}</strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Non-blocking Earnings / Corporate Action Risk Guard */}
+              {upcomingEvents.length > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl p-2 flex items-start gap-2 text-xs">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="text-amber-300">Event Risk Guard:</strong>{' '}
+                    <span className="text-gray-200 font-mono text-[11px]">
+                      {upcomingEvents[0].title} on {upcomingEvents[0].date} ({upcomingEvents[0].days_away === 0 ? 'Today' : `in ${upcomingEvents[0].days_away}d`})
+                    </span>
+                    <span className="block text-[10px] text-amber-300/80 mt-0.5">
+                      Higher overnight gap / volatility risk around event dates.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {isLiveMode && (
+                <div className="px-2.5 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[10.5px] font-mono flex items-start sm:items-center gap-2 leading-snug">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-400 mt-0.5 sm:mt-0" />
+                  <span>LIVE DEMAT ORDER: Submitting will place a real order on your connected {brokerName} account.</span>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Pinned Footer: Order Execution Summary & Confirmation */}
+            <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 px-4 py-3 sm:px-5 border-t border-[#1b2336] bg-[#0a0e17] text-xs">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-gray-400">Total Investment:</span>
                   <span className="font-mono font-bold text-white text-base">
                     ₹{totalInvestment.toLocaleString('en-IN')}
@@ -556,8 +614,8 @@ export default function OrderExecutionModal({
 
               <button
                 type="submit"
-                disabled={!hasSufficientFunds || isSubmitting}
-                className={`w-full sm:w-auto px-6 py-2.5 rounded-xl text-white font-bold text-xs transition-colors shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer ${
+                disabled={!hasSufficientFunds || hasInvalidGtt || isSubmitting}
+                className={`w-full sm:w-auto shrink-0 whitespace-nowrap px-5 py-2.5 rounded-xl text-white font-bold text-xs transition-colors shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer ${
                   isLiveMode ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
                 }`}
               >
@@ -571,12 +629,6 @@ export default function OrderExecutionModal({
                 )}
               </button>
             </div>
-            {isLiveMode && (
-              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] font-mono flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>LIVE DEMAT ORDER: Submitting will place a real order on your connected {brokerName} account.</span>
-              </div>
-            )}
           </form>
         )}
       </div>
