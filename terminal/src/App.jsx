@@ -152,6 +152,7 @@ export default function App() {
 
   const lastAuthUserIdRef = useRef(undefined);
   const dematInFlightRef = useRef(null);
+  const [isLoadingDemat, setIsLoadingDemat] = useState(false);
 
   // Sync Auth session on mount
   useEffect(() => {
@@ -408,6 +409,7 @@ export default function App() {
 
   const fetchDemat = () => {
     if (dematInFlightRef.current) return dematInFlightRef.current;
+    setIsLoadingDemat(true);
     const p = (async () => {
       try {
         const json = await api.demat.getOverview();
@@ -418,6 +420,7 @@ export default function App() {
         console.warn('Demat fetch:', e.message);
       } finally {
         dematInFlightRef.current = null;
+        setIsLoadingDemat(false);
       }
     })();
     dematInFlightRef.current = p;
@@ -524,8 +527,42 @@ export default function App() {
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
-          setSelectedStock(json.data);
+          const fresh = json.data;
+          setSelectedStock(fresh);
           setStockLoadError(null);
+          const patchItem = (item) =>
+            item?.symbol === fresh.symbol
+              ? {
+                  ...item,
+                  ltp: fresh.ltp ?? item.ltp,
+                  day_change_pct: fresh.day_change_pct ?? item.day_change_pct,
+                  confluence_score: fresh.confluence_score ?? item.confluence_score,
+                  verdict: fresh.verdict ?? item.verdict,
+                  conviction_rate: fresh.conviction_rate ?? item.conviction_rate,
+                  trade_plan: fresh.trade_plan ?? item.trade_plan,
+                }
+              : item;
+          setIpoData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  rankings: Array.isArray(prev.rankings) ? prev.rankings.map(patchItem) : prev.rankings,
+                  recently_listed_7d: Array.isArray(prev.recently_listed_7d)
+                    ? prev.recently_listed_7d.map(patchItem)
+                    : prev.recently_listed_7d,
+                }
+              : prev
+          );
+          setIndexScanResult((prev) =>
+            prev && Array.isArray(prev.rankings)
+              ? { ...prev, rankings: prev.rankings.map(patchItem) }
+              : prev
+          );
+          setMondayData((prev) =>
+            prev && Array.isArray(prev.picks)
+              ? { ...prev, picks: prev.picks.map(patchItem) }
+              : prev
+          );
         } else {
           const msg = `No analysis data returned for '${cleanSym}'.`;
           setStockLoadError(msg);
@@ -849,6 +886,7 @@ export default function App() {
       <HeaderNavbar
         market={market}
         demat={demat}
+        isLoadingDemat={isLoadingDemat}
         whatsAppPhone={whatsAppPhone}
         onOpenWhatsAppModal={() => setIsWhatsAppConfigOpen(true)}
         onOpenDemat={() => setIsDematModalOpen(true)}

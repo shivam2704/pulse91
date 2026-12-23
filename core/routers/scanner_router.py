@@ -272,6 +272,11 @@ def evaluate_single_stock(symbol: str):
     """
     try:
         evaluation = confluence_engine.evaluate_stock(symbol)
+        try:
+            from ..services.ipo_service import ipo_tracker_service
+            ipo_tracker_service.patch_cached_symbol(evaluation)
+        except Exception:
+            pass
         return {"success": True, "data": evaluation}
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))

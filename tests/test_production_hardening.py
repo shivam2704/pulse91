@@ -340,6 +340,7 @@ def test_ipo_weekly_snapshot_non_blocking_and_slices_windows():
     svc = IPOTrackerService()
     current_monday = svc._current_week_monday()
     svc._weekly_1y_cache = {
+        "cache_version": svc._CACHE_VERSION,
         "week_monday": current_monday,
         "scanned_at": "2026-12-21 08:30:00 IST",
         "run_mode": "Auto",

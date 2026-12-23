@@ -33,6 +33,7 @@ _SCAN_TTL_SECS = 15 * 60
 
 class IPOTrackerService:
     _WEEKLY_CACHE_KEY = "ipo_weekly_1y_cache"
+    _CACHE_VERSION = 2
 
     def __init__(self):
         self._core_symbols = set(market_data_engine.stock_meta.keys())
@@ -203,7 +204,7 @@ class IPOTrackerService:
         """Triggers the weekly IPO background scan if no cache exists for the current ISO Monday week."""
         cached = self._load_weekly_cache()
         week_monday = self._current_week_monday()
-        if not cached or cached.get("week_monday") != week_monday:
+        if not cached or cached.get("week_monday") != week_monday or cached.get("cache_version") != self._CACHE_VERSION:
             return self.trigger_background_scan(force_refresh=False)
         return False
 
@@ -245,6 +246,7 @@ class IPOTrackerService:
                     })
 
             weekly_doc = {
+                "cache_version": self._CACHE_VERSION,
                 "week_monday": week_monday,
                 "scanned_at": self._now_ist_str(),
                 "run_mode": "Manual" if force_refresh else "Auto",
@@ -279,7 +281,7 @@ class IPOTrackerService:
 
         if force_refresh:
             self.trigger_background_scan(force_refresh=True)
-        elif not cached or cached.get("week_monday") != week_monday:
+        elif not cached or cached.get("week_monday") != week_monday or cached.get("cache_version") != self._CACHE_VERSION:
             self.trigger_background_scan(force_refresh=False)
 
         with self._refresh_lock:
@@ -348,6 +350,25 @@ class IPOTrackerService:
             "rankings": rankings,
             "recently_listed_7d": cached.get("recently_listed_7d") or [],
         }
+
+    def patch_cached_symbol(self, evaluation: Dict[str, Any]) -> None:
+        """Patches a single symbol in L1 RAM weekly cache when evaluated live (zero DB reads/writes)."""
+        sym = (evaluation.get("symbol") or "").upper()
+        if not sym or not isinstance(self._weekly_1y_cache, dict):
+            return
+        for list_key in ("all_evaluated", "recently_listed_7d"):
+            items = self._weekly_1y_cache.get(list_key)
+            if not isinstance(items, list):
+                continue
+            for idx, item in enumerate(items):
+                if (item.get("symbol") or "").upper() == sym:
+                    merged = {**evaluation}
+                    if item.get("listing_date") is not None:
+                        merged["listing_date"] = item["listing_date"]
+                    if item.get("days_since_listing") is not None:
+                        merged["days_since_listing"] = item["days_since_listing"]
+                    items[idx] = merged
+                    break
 
     def scan_recent_ipos(self, days: int = 365, limit: int = 45, force_refresh: bool = False) -> Dict[str, Any]:
         """Non-blocking alias returning the cached weekly IPO snapshot (and scheduling background refresh if needed)."""

@@ -5,6 +5,7 @@ import { formatHorizon } from '../utils/formatters';
 export default function HeaderNavbar({
   market,
   demat,
+  isLoadingDemat = false,
   whatsAppPhone,
   onOpenWhatsAppModal,
   onOpenDemat,
@@ -224,7 +225,7 @@ export default function HeaderNavbar({
           </button>
 
           {/* Sandbox / Live Mode Switcher */}
-          {demat ? (
+          {demat && !isLoadingDemat ? (
             <button
               onClick={() => onOpenConnectBroker?.()}
               aria-label={isSandbox ? 'Sandbox Mode — Click to connect live broker' : 'Live Demat Connected'}
@@ -239,11 +240,14 @@ export default function HeaderNavbar({
               <span className="hidden sm:inline">{isSandbox ? 'Sandbox' : `Live (${demat.broker || 'Groww'})`}</span>
             </button>
           ) : (
-            <div className="w-7 sm:w-16 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 h-7 bg-[#121824] border border-[#1e2638] rounded-lg text-[11px] font-mono text-gray-400 whitespace-nowrap shrink-0">
+              <Loader2 className="w-3 h-3 animate-spin text-blue-400 shrink-0" />
+              <span className="hidden sm:inline">Broker...</span>
+            </div>
           )}
 
           {/* Demat Portfolio Pill */}
-          {demat ? (
+          {demat && !isLoadingDemat ? (
             <button
               onClick={onOpenDemat}
               className="flex items-center gap-1 sm:gap-2 bg-[#141a29] hover:bg-[#1a2336] border border-[#222b40] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -263,7 +267,10 @@ export default function HeaderNavbar({
               </div>
             </button>
           ) : (
-            <div className="w-16 sm:w-24 h-7 bg-[#121824] border border-[#1e2638] rounded-lg animate-pulse"></div>
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 h-7 bg-[#121824] border border-[#1e2638] rounded-lg text-[11px] font-mono text-gray-400 whitespace-nowrap shrink-0">
+              <Loader2 className="w-3 h-3 animate-spin text-blue-400 shrink-0" />
+              <span className="hidden sm:inline">Demat...</span>
+            </div>
           )}
 
           {/* User Authentication Pill */}
