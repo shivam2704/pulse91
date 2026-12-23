@@ -8,13 +8,13 @@ from typing import Optional
 
 class OrderPayload(BaseModel):
     symbol: str
-    quantity: int = Field(gt=0, description="Number of shares to execute")
+    quantity: int = Field(gt=0, le=100000, description="Number of shares to execute (max 100,000)")
     side: str = Field(default="BUY", pattern="^(BUY|SELL)$")
     product: str = Field(default="CNC", pattern="^(CNC|MIS)$") # CNC: Delivery, MIS: Intraday
     order_type: str = Field(default="MARKET", pattern="^(MARKET|LIMIT)$")
-    price: Optional[float] = None
-    sl_price: Optional[float] = None
-    target_price: Optional[float] = None
+    price: Optional[float] = Field(default=None, gt=0, le=1000000)
+    sl_price: Optional[float] = Field(default=None, gt=0, le=1000000)
+    target_price: Optional[float] = Field(default=None, gt=0, le=1000000)
 
 class ExitPayload(BaseModel):
     symbol: str

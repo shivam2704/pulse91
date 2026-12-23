@@ -3,6 +3,43 @@ import { X, ShoppingCart, ShieldCheck, AlertTriangle, Calculator, ArrowRight, Tr
 import { api, apiUrl } from '../services/api';
 import InfoTooltip from './InfoTooltip';
 
+const MAX_QUANTITY = 100000;
+const MAX_PRICE = 1000000;
+
+function formatMoneyCompact(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '₹—';
+  const abs = Math.abs(Math.round(num));
+  if (abs >= 1e10) return '₹999+ Cr';
+  if (abs >= 1e7) return `₹${(abs / 1e7).toFixed(2)} Cr`;
+  return `₹${abs.toLocaleString('en-IN')}`;
+}
+
+function formatPctBadge(pct) {
+  if (!Number.isFinite(pct)) return '—';
+  if (pct > 999) return '>+999%';
+  if (pct < -999) return '<-999%';
+  return `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`;
+}
+
+function sanitizeIntInput(raw, max) {
+  if (raw === '') return '';
+  const digits = String(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  const n = parseInt(digits, 10);
+  if (!Number.isFinite(n)) return '';
+  return n > max ? String(max) : String(n);
+}
+
+function sanitizePriceInput(raw, max) {
+  if (raw === '') return '';
+  const cleaned = String(raw);
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return '';
+  if (n > max) return String(max);
+  return cleaned;
+}
+
 export default function OrderExecutionModal({
   isOpen,
   onClose,
@@ -116,9 +153,14 @@ export default function OrderExecutionModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const finalQty = Math.max(1, parseInt(quantity, 10) || 1);
-    const finalSl = Number(slPrice) || slDefault;
-    const finalTarget = Number(targetPrice) || targetDefault;
+    const finalQty = Math.min(MAX_QUANTITY, Math.max(1, parseInt(quantity, 10) || 1));
+    const finalSl = Math.min(MAX_PRICE, Number(slPrice) || slDefault);
+    const finalTarget = Math.min(MAX_PRICE, Number(targetPrice) || targetDefault);
+
+    if (orderType === 'LIMIT' && (effectiveExecPrice <= 0 || effectiveExecPrice > MAX_PRICE)) {
+      setSubmitError(`Limit price must be between ₹0.05 and ₹${MAX_PRICE.toLocaleString('en-IN')}.`);
+      return;
+    }
 
     if (gttEnabled && entryPrice > 0) {
       if (finalSl >= entryPrice) {
@@ -390,10 +432,11 @@ export default function OrderExecutionModal({
                     <label className="text-gray-400 font-semibold block mb-1">Limit Price (₹)</label>
                     <input
                       type="number"
-                      step="0.05"
-                      min="0.05"
+                      step="0.01"
+                      min="0.01"
+                      max={MAX_PRICE}
                       value={limitPrice}
-                      onChange={(e) => setLimitPrice(e.target.value)}
+                      onChange={(e) => setLimitPrice(sanitizePriceInput(e.target.value, MAX_PRICE))}
                       onBlur={() => {
                         if (!limitPrice || Number(limitPrice) <= 0) {
                           setLimitPrice(Number(ltp.toFixed(2)));
@@ -407,14 +450,18 @@ export default function OrderExecutionModal({
 
               {/* 2. Quantity & Capital Calculator */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-gray-400 font-semibold block mb-1">Quantity (Shares)</label>
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-gray-400 font-semibold">Quantity (Shares)</label>
+                    <span className="text-[10px] font-mono text-gray-500">Max {MAX_QUANTITY.toLocaleString('en-IN')}</span>
+                  </div>
                   <input
                     type="number"
                     min="1"
+                    max={MAX_QUANTITY}
                     step="1"
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
+                    onChange={(e) => setQuantity(sanitizeIntInput(e.target.value, MAX_QUANTITY))}
                     onBlur={() => {
                       if (!quantity || Number(quantity) <= 0) {
                         setQuantity(10);
@@ -423,10 +470,12 @@ export default function OrderExecutionModal({
                     className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold focus:outline-none focus:border-emerald-500 text-sm"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="text-gray-400 font-semibold block mb-1">Required Margin / Cash</label>
-                  <div className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold text-sm flex items-center justify-between gap-2">
-                    <span>₹{totalInvestment.toLocaleString('en-IN')}</span>
+                  <div className="w-full bg-[#121724] border border-[#1e2638] rounded-lg px-3 py-1.5 text-white font-mono font-bold text-sm flex items-center justify-between gap-2 overflow-hidden">
+                    <span className="truncate min-w-0" title={`₹${totalInvestment.toLocaleString('en-IN')}`}>
+                      {formatMoneyCompact(totalInvestment)}
+                    </span>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                       hasSufficientFunds ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
                     }`}>
@@ -479,27 +528,29 @@ export default function OrderExecutionModal({
                 {gttEnabled && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {/* Stop-Loss Input Card */}
-                    <div className={`bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
+                    <div className={`min-w-0 overflow-hidden bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
                       isSlInvalid ? 'border-amber-500/50' : 'border-rose-500/20'
                     }`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-gray-400 text-[11px] flex items-center gap-1">
-                          <TrendingDown className="w-3 h-3 text-rose-400" /> Stop-Loss
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-gray-400 text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0">
+                          <TrendingDown className="w-3 h-3 text-rose-400 shrink-0" /> Stop-Loss
                         </span>
-                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded ${
+                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 ${
                           isSlInvalid
                             ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
                             : 'text-rose-400 bg-rose-500/10 border-rose-500/20'
                         }`}>
-                          {slPct > 0 ? '+' : ''}{slPct.toFixed(2)}%
+                          {formatPctBadge(slPct)}
                         </span>
                       </div>
                       <div className="relative">
                         <input
                           type="number"
-                          step="0.05"
+                          step="0.01"
+                          min="0.01"
+                          max={MAX_PRICE}
                           value={slPrice}
-                          onChange={(e) => setSlPrice(e.target.value)}
+                          onChange={(e) => setSlPrice(sanitizePriceInput(e.target.value, MAX_PRICE))}
                           onBlur={() => {
                             if (!slPrice || Number(slPrice) <= 0) {
                               setSlPrice(slDefault);
@@ -513,39 +564,43 @@ export default function OrderExecutionModal({
                         />
                       </div>
                       {isSlInvalid ? (
-                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638]">
+                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638] truncate">
                           Must be below ₹{entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
-                          <span>Risk Amount:</span>
-                          <strong className="text-rose-400 font-mono">-₹{Math.abs(maxLossINR).toLocaleString('en-IN')}</strong>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400 pt-1 border-t border-[#1e2638] min-w-0">
+                          <span className="whitespace-nowrap shrink-0">Risk:</span>
+                          <strong className="text-rose-400 font-mono truncate min-w-0" title={`-₹${Math.abs(maxLossINR).toLocaleString('en-IN')}`}>
+                            -{formatMoneyCompact(maxLossINR)}
+                          </strong>
                         </div>
                       )}
                     </div>
 
                     {/* Target 1 Input Card */}
-                    <div className={`bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
+                    <div className={`min-w-0 overflow-hidden bg-[#090d15] p-2 rounded-lg border space-y-1.5 ${
                       isTargetInvalid ? 'border-amber-500/50' : 'border-emerald-500/20'
                     }`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-gray-400 text-[11px] flex items-center gap-1">
-                          <TrendingUp className="w-3 h-3 text-emerald-400" /> Target 1
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-gray-400 text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0">
+                          <TrendingUp className="w-3 h-3 text-emerald-400 shrink-0" /> Target 1
                         </span>
-                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded ${
+                        <span className={`font-mono font-bold text-[10px] border px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 ${
                           isTargetInvalid
                             ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
                             : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
                         }`}>
-                          {targetPct > 0 ? '+' : ''}{targetPct.toFixed(2)}%
+                          {formatPctBadge(targetPct)}
                         </span>
                       </div>
                       <div className="relative">
                         <input
                           type="number"
-                          step="0.05"
+                          step="0.01"
+                          min="0.01"
+                          max={MAX_PRICE}
                           value={targetPrice}
-                          onChange={(e) => setTargetPrice(e.target.value)}
+                          onChange={(e) => setTargetPrice(sanitizePriceInput(e.target.value, MAX_PRICE))}
                           onBlur={() => {
                             if (!targetPrice || Number(targetPrice) <= 0) {
                               setTargetPrice(targetDefault);
@@ -559,13 +614,15 @@ export default function OrderExecutionModal({
                         />
                       </div>
                       {isTargetInvalid ? (
-                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638]">
+                        <div className="text-[10px] text-amber-400 font-medium pt-1 border-t border-[#1e2638] truncate">
                           Must be above ₹{entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-[#1e2638]">
-                          <span>Expected Profit:</span>
-                          <strong className="text-emerald-400 font-mono">+₹{Math.abs(maxProfitINR).toLocaleString('en-IN')}</strong>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400 pt-1 border-t border-[#1e2638] min-w-0">
+                          <span className="whitespace-nowrap shrink-0">Reward:</span>
+                          <strong className="text-emerald-400 font-mono truncate min-w-0" title={`+₹${Math.abs(maxProfitINR).toLocaleString('en-IN')}`}>
+                            +{formatMoneyCompact(maxProfitINR)}
+                          </strong>
                         </div>
                       )}
                     </div>
@@ -599,15 +656,20 @@ export default function OrderExecutionModal({
 
             {/* 4. Pinned Footer: Order Execution Summary & Confirmation */}
             <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 px-4 py-3 sm:px-5 border-t border-[#1b2336] bg-[#0a0e17] text-xs">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-gray-400">Total Investment:</span>
-                  <span className="font-mono font-bold text-white text-base">
-                    ₹{totalInvestment.toLocaleString('en-IN')}
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <div className="flex items-baseline gap-1.5 min-w-0">
+                  <span className="text-gray-400 shrink-0">Total:</span>
+                  <span
+                    className="font-mono font-bold text-white text-base truncate min-w-0"
+                    title={`₹${totalInvestment.toLocaleString('en-IN')}`}
+                  >
+                    {formatMoneyCompact(totalInvestment)}
                   </span>
-                  <span className="text-[10px] text-gray-500 font-mono">({quantity} Shares)</span>
+                  <span className="text-[10px] text-gray-500 font-mono shrink-0 whitespace-nowrap">
+                    ({effectiveQty.toLocaleString('en-IN')} sh)
+                  </span>
                 </div>
-                <span className="text-[10px] text-emerald-400/80 font-mono block mt-0.5">
+                <span className="text-[10px] text-emerald-400/80 font-mono block mt-0.5 truncate">
                   ⚡ Instant trade alert receipt dispatched on fill
                 </span>
               </div>
