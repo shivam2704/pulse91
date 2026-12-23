@@ -126,9 +126,9 @@ class IPOTrackerService:
                     "pat_growth": None,
                 }
 
-        def _eval_one(sym: str) -> Optional[Dict[str, Any]]:
+        def _eval_one(sym: str, include_live_fundamentals: bool = False) -> Optional[Dict[str, Any]]:
             try:
-                res = confluence_engine.evaluate_stock(sym, include_live_fundamentals=False)
+                res = confluence_engine.evaluate_stock(sym, include_live_fundamentals=include_live_fundamentals)
                 ipo_info = meta_by_sym.get(sym, {})
                 res["listing_date"] = ipo_info.get("listing_date")
                 res["days_since_listing"] = ipo_info.get("days_since_listing")
@@ -143,8 +143,13 @@ class IPOTrackerService:
         symbols = [item["symbol"] for item in target_items]
         evaluated: List[Dict[str, Any]] = []
         for idx, sym in enumerate(symbols):
-            res = _eval_one(sym)
+            res = _eval_one(sym, include_live_fundamentals=False)
             if res is not None:
+                if (res.get("confluence_score") or 0) >= 65.0:
+                    # Re-verify contenders with live fundamentals so table & detail card scores match 100%
+                    refined = _eval_one(sym, include_live_fundamentals=True)
+                    if refined is not None:
+                        res = refined
                 evaluated.append(res)
             if (idx + 1) % 25 == 0:
                 gc.collect()

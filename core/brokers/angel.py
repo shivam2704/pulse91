@@ -240,9 +240,21 @@ class AngelAdapter:
         if tag:
             orderparams["ordertag"] = tag
 
-        order_id = client.placeOrder(orderparams)
-        if not order_id:
-            raise RuntimeError("Angel One placeOrder returned empty order ID.")
+        res = client.placeOrderFullResponse(orderparams) if hasattr(client, "placeOrderFullResponse") else None
+        if isinstance(res, dict):
+            data = res.get("data") if isinstance(res.get("data"), dict) else {}
+            if res.get("status") and data.get("orderid"):
+                order_id = data["orderid"]
+            else:
+                msg = res.get("message") or res.get("error") or str(res)
+                code = res.get("errorcode") or ""
+                detail = f"Angel One rejected order ({code}): {msg}" if code else f"Angel One rejected order: {msg}"
+                logger.error(f"{detail} | params={orderparams} | raw={res}")
+                raise RuntimeError(detail)
+        else:
+            order_id = client.placeOrder(orderparams)
+            if not order_id:
+                raise RuntimeError("Angel One placeOrder returned empty order ID.")
         return {"order_id": str(order_id), "broker": "Angel One", "status": "SUBMITTED"}
 
     def place_sl_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:
