@@ -83,6 +83,10 @@ _RATE_BUCKETS: dict[str, deque] = defaultdict(deque)
 _RATE_LIMITED_PREFIXES = (
     "/api/v1/scan/index",
     "/api/v1/scan/monday-top15",
+    "/api/v1/scan/stock/",
+    "/api/v1/scan/ipos",
+    "/api/v1/scan/candles/",
+    "/api/v1/scan/shareholding/",
     "/api/v1/scan/explain",
     "/api/v1/scan/ipos/analyze-open",
     "/api/v1/demat/connect",

@@ -1,0 +1,31 @@
+name: Deploy Backend to Oracle Cloud
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "core/**"
+      - "requirements.txt"
+      - ".github/workflows/deploy_oracle.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull, Install & Restart Pulse91 on Oracle VM
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: opc
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          script_stop: true
+          script: |
+            cd /opt/pulse91
+            git pull origin main
+            .venv/bin/pip install -q -r requirements.txt
+            sudo systemctl restart pulse91
+            sleep 4
+            curl -fsSL http://127.0.0.1:8000/api/v1/health
+            echo ""
