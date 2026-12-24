@@ -132,11 +132,30 @@ app = FastAPI(
 )
 
 # Structured request/response & child-logger tracing via motifer (inherits across pulse91.* loggers)
-logger = FastApiLogFactory(
+_motifer_factory = FastApiLogFactory(
     service="pulse91",
     log_level=logging.INFO,
     server=app,
-).initialize()
+)
+logger = _motifer_factory.initialize()
+
+class _MotiferChildDefaultsFilter(logging.Filter):
+    """Ensures propagated child loggers (pulse91.*) always carry motifer template fields."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "log_type"):
+            record.log_type = "service"
+        if not hasattr(record, "request_id"):
+            record.request_id = "-"
+        if not hasattr(record, "service"):
+            record.service = "pulse91"
+        return True
+
+_child_filter = _MotiferChildDefaultsFilter()
+for _f in getattr(logger, "filters", []):
+    for _h in getattr(logger, "handlers", []):
+        _h.addFilter(_f)
+for _h in getattr(logger, "handlers", []):
+    _h.addFilter(_child_filter)
 
 # Bandwidth Saver: Automatically compress all JSON payloads > 500 bytes by ~80%
 app.add_middleware(GZipMiddleware, minimum_size=500)
