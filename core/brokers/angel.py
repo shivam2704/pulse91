@@ -12,7 +12,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import httpx
 import pyotp
 
-logger = logging.getLogger("angel_adapter")
+logger = logging.getLogger("pulse91.angel")
 
 _SCRIP_MASTER_URL = "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
 
@@ -255,6 +255,7 @@ class AngelAdapter:
             order_id = client.placeOrder(orderparams)
             if not order_id:
                 raise RuntimeError("Angel One placeOrder returned empty order ID.")
+        logger.info(f"Angel One order submitted: id={order_id} symbol={tsym} side={side} qty={orderparams['quantity']} type={ordertype} variety={variety} price={orderparams['price']}")
         return {"order_id": str(order_id), "broker": "Angel One", "status": "SUBMITTED"}
 
     def place_sl_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:

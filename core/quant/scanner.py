@@ -4,11 +4,14 @@ On-Demand Index Constituents Scanner & Monday 08:00 AM Top 15 Master Scanner
 """
 
 import datetime
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any
 from ..services.market_data import market_data_engine, NSE_INDICES
 from .confluence import confluence_engine
+
+logger = logging.getLogger("pulse91.scanner")
 
 class IndexScannerEngine:
     def __init__(self):
@@ -186,6 +189,7 @@ class IndexScannerEngine:
         }
 
         self._cached_monday_picks = response
+        logger.info(f"Monday weekly scan completed: week={week_monday}, universe={len(universe_symbols)}, picks={len(top_15)}, mode={response['run_mode']}.")
         try:
             from ..services.supabase_service import supabase_service
             if supabase_service.is_active:

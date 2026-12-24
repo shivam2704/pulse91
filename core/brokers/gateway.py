@@ -9,12 +9,15 @@ import json
 import os
 import datetime
 import asyncio
+import logging
 import threading
 import uuid
 from typing import Dict, List, Any, Optional
 from ..services import market_data_engine, whatsapp_alerter, supabase_service
 from ..services.crypto_service import encrypt_broker_credentials, decrypt_broker_credentials
 from .groww import GrowwTradeApiAdapter
+
+logger = logging.getLogger("pulse91.gateway")
 
 class BrokerEngine:
     def __init__(self):
@@ -316,7 +319,7 @@ class BrokerEngine:
                     broker_auth_expired = bool(getattr(adapter, "session_expired", False))
                     broker_auth_error = getattr(adapter, "last_auth_error", None)
             except Exception as e:
-                print(f"Broker live sync note ({sess['broker_name']}):", e)
+                logger.warning(f"Broker live sync note ({sess['broker_name']}): {e}")
                 broker_auth_error = str(e)
 
         holdings_data = []

@@ -114,6 +114,9 @@ async def lifespan(_app: FastAPI):
             t.cancel()
 
 
+import logging
+from motifer import FastApiLogFactory
+
 app = FastAPI(
     title="Pulse91 Dalal Street Quant Terminal",
     description="Institutional-grade stock selection, 5-Pillar Confluence Engine, and Demat Gateway for NSE/BSE",
@@ -123,6 +126,13 @@ app = FastAPI(
     openapi_url=None if _is_prod else "/openapi.json",
     lifespan=lifespan,
 )
+
+# Structured request/response & child-logger tracing via motifer (inherits across pulse91.* loggers)
+logger = FastApiLogFactory(
+    service="pulse91",
+    log_level=logging.INFO,
+    server=app,
+).initialize()
 
 # Bandwidth Saver: Automatically compress all JSON payloads > 500 bytes by ~80%
 app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -280,7 +290,7 @@ async def autotrader_background_worker():
             if autotrader_engine.is_active:
                 await autotrader_engine.run_cycle()
         except Exception as e:
-            print("AutoTrader background cycle error:", e)
+            logger.error(f"AutoTrader background cycle error: {e}")
         await asyncio.sleep(4.0)
 
 async def watchlist_alert_worker():
@@ -297,7 +307,7 @@ async def watchlist_alert_worker():
             await _run_premarket_sync_if_needed()
             await asyncio.to_thread(watchlist_service.evaluate_watchlist_alerts)
         except Exception as e:
-            print("Watchlist alert worker note:", e)
+            logger.warning(f"Watchlist alert worker note: {e}")
         await asyncio.sleep(300.0)
 
 

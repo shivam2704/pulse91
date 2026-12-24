@@ -210,8 +210,10 @@ class IPOTrackerService:
 
     def _run_weekly_scan_worker(self, force_refresh: bool = False) -> None:
         """Background worker that evaluates the full 1Y IPO pool once and persists to L1 RAM + L2 Supabase."""
+        started_ts = time.time()
         try:
             week_monday = self._current_week_monday()
+            logger.info(f"IPO weekly background scan started (week={week_monday}, force_refresh={force_refresh}, v={self._CACHE_VERSION}).")
             all_recent = self.fetch_recent_listings(days=365, force_refresh=force_refresh)
             all_evaluated = self._evaluate_symbols(all_recent)
             is_exhaustive = True
@@ -256,6 +258,9 @@ class IPOTrackerService:
                 "recently_listed_7d": recently_listed_7d,
             }
             self._weekly_1y_cache = weekly_doc
+            contenders = sum(1 for r in all_evaluated if (r.get("confluence_score") or 0) >= 65.0)
+            elapsed_s = round(time.time() - started_ts, 1)
+            logger.info(f"IPO weekly background scan finished: evaluated={len(all_evaluated)}/{len(all_recent)}, contenders>=65={contenders}, recent_7d={len(recently_listed_7d)}, elapsed={elapsed_s}s.")
             try:
                 from .supabase_service import supabase_service
                 if supabase_service.is_active:
