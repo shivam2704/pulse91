@@ -26,6 +26,12 @@ jobs:
             git pull origin main
             .venv/bin/python -m pip install -q -r requirements.txt
             sudo systemctl restart pulse91
-            sleep 4
-            curl -fsSL http://127.0.0.1:8000/api/v1/health
-            echo ""
+            for i in $(seq 1 15); do
+              if curl -fsSL http://127.0.0.1:8000/api/v1/health; then
+                echo ""
+                exit 0
+              fi
+              sleep 2
+            done
+            sudo journalctl -u pulse91 -n 30 --no-pager
+            exit 1
