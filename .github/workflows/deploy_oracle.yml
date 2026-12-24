@@ -24,7 +24,7 @@ jobs:
           script: |
             cd /opt/pulse91
             git pull origin main
-            .venv/bin/pip install -q -r requirements.txt
+            .venv/bin/python -m pip install -q -r requirements.txt
             sudo systemctl restart pulse91
             sleep 4
             curl -fsSL http://127.0.0.1:8000/api/v1/health
