@@ -966,8 +966,11 @@ export default function App() {
               <span className="text-gray-400">Status: In Demat Portfolio</span>
               <button
                 onClick={() => {
+                  setSelectedStock(null);
                   setActiveMainTab('PORTFOLIO_POSITIONS');
                   setOrderToast(null);
+                  fetchDemat();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
                 className="text-blue-400 hover:text-blue-300 font-semibold underline flex items-center gap-1 cursor-pointer"
               >
@@ -1627,7 +1630,12 @@ export default function App() {
         dematMode={demat?.mode || 'SANDBOX'}
         brokerName={demat?.broker || 'Broker'}
         isMarketOpen={market?.is_market_open}
-        onViewDemat={() => setActiveMainTab('PORTFOLIO_POSITIONS')}
+        onViewDemat={() => {
+          setSelectedStock(null);
+          setActiveMainTab('PORTFOLIO_POSITIONS');
+          fetchDemat();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       />
 
       <WhatsAppPreviewModal
