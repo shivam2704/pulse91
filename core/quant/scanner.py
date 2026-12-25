@@ -20,6 +20,47 @@ class IndexScannerEngine:
         self._cached_monday_picks: Dict[str, Any] = {}
         self._index_scan_cache: Dict[str, Dict[str, Any]] = {}
 
+    @staticmethod
+    def _apply_cross_sectional_rs_rank(results: List[Dict[str, Any]]) -> None:
+        """
+        Computes true IBD-style cross-sectional RS percentile rank (1-99) across
+        all evaluated stocks in the universe using `trend_template.ibd_rs_raw`,
+        updating `rs_rank`, `c8_rs_rank_above_70`, and `is_stage_2_uptrend`.
+        """
+        scored_items = [
+            (idx, r["trend_template"]["ibd_rs_raw"])
+            for idx, r in enumerate(results)
+            if r.get("scored", True)
+            and isinstance((r.get("trend_template") or {}).get("ibd_rs_raw"), (int, float))
+        ]
+        n = len(scored_items)
+        if n < 5:
+            return
+        scored_items.sort(key=lambda pair: pair[1])
+        for rank_pos, (orig_idx, _) in enumerate(scored_items):
+            pct_rank = int(max(1, min(99, round(((rank_pos + 1) / float(n)) * 99))))
+            tt = results[orig_idx]["trend_template"]
+            tt["rs_rank"] = pct_rank
+            tt["rs_rank_source"] = "CROSS_SECTIONAL"
+            cb = tt.get("criteria_breakdown")
+            if isinstance(cb, dict):
+                bars = int((results[orig_idx].get("quality_metrics") or {}).get("bars_count") or 0)
+                cb["c8_rs_rank_above_70"] = bool(bars >= 60 and pct_rank >= 70)
+                passed = sum(1 for v in cb.values() if v)
+                tt["passed_criteria_count"] = f"{passed}/8"
+                tt["is_stage_2_uptrend"] = bool(
+                    tt.get("has_full_history")
+                    and passed >= 7
+                    and cb.get("c1_price_above_150_200")
+                    and cb.get("c5_price_above_50")
+                )
+                tags = results[orig_idx].get("strategy_tags") or []
+                if tt["is_stage_2_uptrend"] and "STAGE_2_UPTREND" not in tags:
+                    tags.append("STAGE_2_UPTREND")
+                elif not tt["is_stage_2_uptrend"] and "STAGE_2_UPTREND" in tags:
+                    tags.remove("STAGE_2_UPTREND")
+                results[orig_idx]["strategy_tags"] = tags
+
     def scan_index(self, index_key: str, limit: Any = None, force_refresh: bool = False) -> Dict[str, Any]:
         """
         On-demand scanner for any selected Indian stock index.
@@ -77,6 +118,9 @@ class IndexScannerEngine:
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             results = [r for r in executor.map(_safe_eval, symbols) if r is not None]
+
+        # True cross-sectional IBD RS percentile rank across scanned index
+        self._apply_cross_sectional_rs_rank(results)
 
         # Sort descending by Confluence Score
         results.sort(key=lambda x: x["confluence_score"], reverse=True)
@@ -155,6 +199,9 @@ class IndexScannerEngine:
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             candidates_eval = [r for r in executor.map(_safe_eval, universe_symbols) if r is not None]
+
+        # True cross-sectional IBD RS percentile rank across master universe
+        self._apply_cross_sectional_rs_rank(candidates_eval)
 
         all_candidates = [res for res in candidates_eval if res["confluence_score"] >= 65.0]
 

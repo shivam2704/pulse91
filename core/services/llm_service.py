@@ -51,12 +51,14 @@ class LLMQuantAnalyst:
             "divergence_warning": evaluation.get("divergence_warning"),
             "horizon": evaluation.get("horizon_name"),
             "pillars": {
-                "market_regime_score_out_of_20": (pillars.get("pillar_1_market_regime") or {}).get("score"),
-                "sector_momentum_score_out_of_20": (pillars.get("pillar_2_sector_momentum") or {}).get("score"),
+                "market_regime_score_out_of_15": (pillars.get("pillar_1_market_regime") or {}).get("score"),
+                "relative_strength_score_out_of_15": (pillars.get("pillar_2_sector_momentum") or {}).get("score"),
                 "technical_structure_score_out_of_25": (pillars.get("pillar_3_technical_structure") or {}).get("score"),
-                "institutional_footprint_score_out_of_20": (pillars.get("pillar_4_institutional_footprint") or {}).get("score"),
-                "fundamental_health_score_out_of_15": (pillars.get("pillar_5_fundamental_health") or {}).get("score"),
+                "institutional_footprint_score_out_of_25": (pillars.get("pillar_4_institutional_footprint") or {}).get("score"),
+                "fundamental_health_score_out_of_20": (pillars.get("pillar_5_fundamental_health") or {}).get("score"),
             },
+            "gate_flags": evaluation.get("gate_flags") or [],
+            "quality_metrics": evaluation.get("quality_metrics") or {},
             "vcp_pivot": vcp.get("pivot_buy_point"),
             "entry_range": trade_plan.get("entry_range"),
             "stop_loss_price": trade_plan.get("stop_loss_price"),
@@ -170,7 +172,10 @@ class LLMQuantAnalyst:
         weakest_max = 20
         for k, v in p.items():
             if v is not None:
-                max_pts = 25 if "out_of_25" in k else (15 if "out_of_15" in k else 20)
+                max_pts = (
+                    25 if "out_of_25" in k
+                    else (20 if "out_of_20" in k else (15 if "out_of_15" in k else 20))
+                )
                 if (float(v) / max_pts) < (weakest_val / weakest_max):
                     weakest_val = float(v)
                     weakest_max = max_pts

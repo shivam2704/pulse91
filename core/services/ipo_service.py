@@ -33,7 +33,7 @@ _SCAN_TTL_SECS = 15 * 60
 
 class IPOTrackerService:
     _WEEKLY_CACHE_KEY = "ipo_weekly_1y_cache"
-    _CACHE_VERSION = 2
+    _CACHE_VERSION = 3
 
     def __init__(self):
         self._core_symbols = set(market_data_engine.stock_meta.keys())
