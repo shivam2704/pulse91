@@ -386,6 +386,20 @@ def test_angel_adapter_place_order_and_sl():
         assert sl_res["order_id"] == "ANG_SL_1"
         assert mock_client.placeOrder.call_count == 2
 
+        # After-hours AMO LIMIT order must still send variety='NORMAL' (Angel rejects 'AMO' with AB1007)
+        mock_client.placeOrder.side_effect = ["ANG_AMO_N1"]
+        amo_res = adapter.place_live_order({
+            "symbol": "RELIANCE",
+            "quantity": 1,
+            "side": "BUY",
+            "product": "CNC",
+            "order_type": "LIMIT",
+            "price": 1250.0,
+            "is_amo": True,
+        })
+        assert amo_res["order_id"] == "ANG_AMO_N1"
+        assert mock_client.placeOrder.call_args[0][0]["variety"] == "NORMAL"
+
 
 def test_live_amo_requires_limit_and_sets_pending_fill():
     from unittest.mock import MagicMock, patch

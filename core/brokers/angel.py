@@ -221,10 +221,12 @@ class AngelAdapter:
             variety = "STOPLOSS"
         elif otype_in == "LIMIT":
             ordertype = "LIMIT"
-            variety = "AMO" if is_amo else "NORMAL"
+            # Angel One SmartAPI deprecated variety='AMO' (returns AB1007);
+            # after-hours orders must use variety='NORMAL'.
+            variety = "NORMAL"
         else:
             ordertype = "MARKET"
-            variety = "AMO" if is_amo else "NORMAL"
+            variety = "NORMAL"
 
         price = float(order_data.get("price") or 0.0)
         trigger_price = float(order_data.get("trigger_price") or 0.0)
