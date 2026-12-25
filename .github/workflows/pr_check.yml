@@ -87,8 +87,7 @@ jobs:
             const commits = execSync(`git log --oneline ${base}..${head}`).toString().trim();
             const marker = "<!-- pulse91-pr-summary -->";
 
-            const body = [
-              marker,
+            const summaryBody = [
               "### Pulse91 Automated PR Check Summary",
               "",
               "- **Backend Compile & Tests:** passed",
@@ -105,6 +104,19 @@ jobs:
               stat || "(no diff)",
               "```",
             ].join("\n");
+
+            // Auto-populate PR description if it was left blank when opened
+            const currentBody = (context.payload.pull_request.body || "").trim();
+            if (!currentBody) {
+              await github.rest.pulls.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number,
+                body: `## Summary\nAuto-generated from commits & diff for \`${context.payload.pull_request.head.ref}\`.\n\n${summaryBody}`,
+              });
+            }
+
+            const body = [marker, summaryBody].join("\n");
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
