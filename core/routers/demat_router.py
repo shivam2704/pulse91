@@ -161,8 +161,10 @@ def reset_sandbox_demat(
     account_id: str = Depends(get_current_user_id)
 ):
     """
-    Resets the Sandbox Demat to ₹10,000 INR virtual capital for this specific user.
+    Resets the Sandbox Demat to virtual capital for this specific user (bounded ₹100 - ₹1 Cr).
     """
+    if amount < 100.0 or amount > 10_000_000.0:
+        raise HTTPException(status_code=400, detail="Sandbox reset amount must be between ₹100 and ₹1,00,00,000.")
     overview = broker_engine.reset_sandbox(initial_capital=amount, account_id=account_id)
     return {
         "success": True,
@@ -211,6 +213,10 @@ def switch_demat_mode(
                 adapter = broker_engine.get_adapter(account_id, "zerodha")
                 if not adapter.api_key:
                     raise ValueError("Zerodha is not authenticated. Please connect your Kite API credentials via 'Connect Broker'.")
+            elif "ANGEL" in b_name:
+                adapter = broker_engine.get_adapter(account_id, "angel")
+                if not (adapter.api_key and adapter.client_code and adapter.pin and adapter.totp_secret):
+                    raise ValueError("Angel One is not authenticated. Please connect your SmartAPI credentials via 'Connect Broker'.")
 
         res = broker_engine.set_mode(payload.mode, payload.broker or "Groww", account_id=account_id)
         return {"success": True, **res}

@@ -460,3 +460,88 @@ def test_ipo_weekly_snapshot_non_blocking_and_slices_windows():
         mock_worker.assert_called_once_with(True)
 
 
+def test_security_and_trading_safety_loophole_fixes(monkeypatch):
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from core.main import app
+    from core.services.alerts import AlertService, _validate_public_webhook_url
+    from core.models.orders import OrderPayload
+    from core.services.auth_service import is_owner_account
+
+    # 1. AlertService.set_config supports account_id and validates SSRF
+    svc = AlertService()
+    with pytest.raises(ValueError):
+        svc.set_config(phone="+919999999999", webhook="https://127.0.0.1/hook", account_id="user-x")
+    with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("169.254.169.254", 443))]):
+        with pytest.raises(ValueError, match="private or internal"):
+            _validate_public_webhook_url("https://metadata.evil.example/hook")
+
+    # 2. Guests cannot spam /telegram/test or spoof /telegram/config
+    client = TestClient(app)
+    assert client.post("/api/v1/alerts/telegram/test", json={"chat_id": "12345"}).status_code == 401
+    assert client.post("/api/v1/alerts/telegram/config", json={"chat_id": "12345"}).status_code == 401
+    assert client.post("/api/v1/alerts/whatsapp/send", json={"symbol": "TCS"}).status_code == 401
+
+    # 3. Sandbox reset amount bounds enforced
+    assert client.post("/api/v1/demat/reset?amount=-500").status_code == 400
+    assert client.post("/api/v1/demat/reset?amount=9999999999").status_code == 400
+
+    # 4. OWNER_ACCOUNT_ID fails closed in production
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.delenv("OWNER_ACCOUNT_ID", raising=False)
+    assert is_owner_account("some-user-id") is False
+
+    # 5. OrderPayload preserves idempotency_key
+    p = OrderPayload(symbol="TCS", quantity=1, side="BUY", idempotency_key="client-retry-123")
+    assert p.idempotency_key == "client-retry-123"
+
+    # 6. Sandbox MARKET orders ignore spoofed price & block naked CNC short-sell
+    eng = BrokerEngine()
+    eng.supabase = None
+    eng.market_data = MagicMock()
+    eng.market_data.get_live_price.return_value = 500.0
+    eng.market_data.get_stock_profile.return_value = {"name": "TCS Ltd"}
+    acc = f"USER_{uuid.uuid4().hex[:8]}"
+
+    order_res = eng.place_order({"symbol": "TCS", "quantity": 1, "side": "BUY", "order_type": "MARKET", "price": 0.01}, account_id=acc)
+    assert order_res["order"]["price"] == 500.0
+
+    with pytest.raises(ValueError, match="Insufficient holdings"):
+        eng.place_order({"symbol": "INFY", "quantity": 5, "side": "SELL", "product": "CNC"}, account_id=acc)
+
+    # 7. Invalid SL / Target direction rejected
+    with pytest.raises(ValueError, match="Stop-loss"):
+        eng.place_order({"symbol": "TCS", "quantity": 1, "side": "BUY", "sl_price": 600.0}, account_id=acc)
+    with pytest.raises(ValueError, match="Target price"):
+        eng.place_order({"symbol": "TCS", "quantity": 1, "side": "BUY", "target_price": 400.0}, account_id=acc)
+
+    # 8. Daily loss limit blocks new BUY entries
+    eng._daily_loss_limit_inr = 500.0
+    sess = eng._get_or_create_session(acc)
+    import datetime
+    today_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    sess["orders"].append({"mode": "SANDBOX", "timestamp": today_ts, "realized_pnl": -700.0})
+    with pytest.raises(ValueError, match="Daily loss limit"):
+        eng.place_order({"symbol": "TCS", "quantity": 1, "side": "BUY"}, account_id=acc)
+
+    # 9. Angel One exit_position calls get_holdings() (not fetch_live_holdings)
+    eng_live = BrokerEngine()
+    eng_live.supabase = None
+    eng_live._ensure_safety_state()
+    acc_l = f"OWNER_{uuid.uuid4().hex[:8]}"
+    sess_l = eng_live._get_or_create_session(acc_l)
+    sess_l["active_mode"] = "LIVE_DEMAT"
+    sess_l["broker_name"] = "AngelOne"
+    mock_angel = MagicMock(spec=["get_holdings", "place_live_order"])
+    mock_angel.get_holdings.return_value = [{"symbol": "TCS", "quantity": 2, "avg_buy_price": 400.0, "invested_value": 800.0}]
+    mock_angel.place_live_order.return_value = {"order_id": "ANG_EXIT_1"}
+    eng_live.get_adapter = MagicMock(return_value=mock_angel)
+    eng_live.market_data = MagicMock()
+    eng_live.market_data.get_live_price.return_value = 420.0
+    with patch("core.services.market_data.is_nse_market_open", return_value=True):
+        ex_res = eng_live.exit_position("TCS", account_id=acc_l)
+    assert ex_res["success"] is True
+    mock_angel.get_holdings.assert_called_once()
+    mock_angel.place_live_order.assert_called_once()
+
+

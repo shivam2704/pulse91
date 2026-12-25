@@ -43,17 +43,22 @@ def update_telegram_config(
     account_id: str = Depends(get_current_user_id)
 ):
     """
-    Links or unlinks the user's Telegram Chat ID for free instant trade alerts.
+    Unlinks Telegram for the authenticated user.
+    Linking requires cryptographic /start <code> deep-link verification via /telegram/detect.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to manage Telegram alerts.")
     clean_id = (payload.chat_id or "").strip()
     if clean_id:
-        whatsapp_alerter.set_telegram_link(account_id, clean_id)
-    else:
-        whatsapp_alerter.unlink_telegram(account_id)
+        raise HTTPException(
+            status_code=400,
+            detail="Direct chat_id linking is disabled for security. Use the Telegram deep-link (/telegram/detect)."
+        )
+    whatsapp_alerter.unlink_telegram(account_id)
     return {
         "success": True,
-        "is_telegram_linked": bool(clean_id),
-        "message": "Telegram alerts linked!" if clean_id else "Telegram alerts unlinked."
+        "is_telegram_linked": False,
+        "message": "Telegram alerts unlinked."
     }
 
 @router.post("/telegram/detect")
@@ -61,6 +66,8 @@ def detect_telegram_chat(account_id: str = Depends(get_current_user_id)):
     """
     Detects and links the user's Telegram account after they tap Start on the bot deep link.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to link Telegram alerts.")
     return whatsapp_alerter.detect_telegram_for_account(account_id)
 
 @router.post("/telegram/disconnect")
@@ -68,6 +75,8 @@ def disconnect_telegram(account_id: str = Depends(get_current_user_id)):
     """
     Unlinks the user's Telegram account.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to manage Telegram alerts.")
     whatsapp_alerter.unlink_telegram(account_id)
     return {"success": True, "is_telegram_linked": False, "message": "Telegram disconnected."}
 
@@ -77,10 +86,14 @@ def send_test_telegram_alert(
     account_id: str = Depends(get_current_user_id)
 ):
     """
-    Sends a real test institutional trade alert to the user's linked Telegram.
+    Sends a real test institutional trade alert strictly to the authenticated user's linked Telegram.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to send Telegram alerts.")
     tg_link = whatsapp_alerter.get_telegram_link(account_id)
-    target_chat = (payload.chat_id if payload and payload.chat_id else None) or (tg_link.get("chat_id") if tg_link else None)
+    target_chat = tg_link.get("chat_id") if tg_link else None
+    if not target_chat:
+        raise HTTPException(status_code=400, detail="Telegram is not linked to your account yet.")
     test_msg = """⚡ *PULSE91 QUANT TERMINAL • TEST VERIFIED*
 ━━━━━━━━━━━━━━━━━━━━
 🟢 *Status:* *Telegram Alerts Connected*
@@ -102,6 +115,8 @@ def update_whatsapp_config(
     """
     Updates the linked WhatsApp phone number and alert preferences for this account.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to save alert preferences.")
     try:
         clean_phone = payload.phone_number.strip() if payload.phone_number else ""
         if clean_phone:
@@ -133,6 +148,8 @@ def send_test_whatsapp_alert(
     """
     Sends a test institutional trade alert receipt to verify WhatsApp connectivity.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to dispatch test alerts.")
     try:
         acct_cfg = whatsapp_alerter.get_account_config(account_id)
         target_phone = payload.phone_number if payload and payload.phone_number else acct_cfg.get("phone")
@@ -189,6 +206,8 @@ def send_whatsapp_alert(
     """
     Dispatches a live WhatsApp trade alert for a given stock.
     """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to dispatch WhatsApp alerts.")
     try:
         evaluation = confluence_engine.evaluate_stock(payload.symbol)
         text = whatsapp_alerter.format_trade_alert(evaluation)

@@ -19,13 +19,13 @@ from ..services import market_data_engine, whatsapp_alerter, supabase_service
 from ..services.auth_service import is_owner_account
 from ..services.market_data import is_nse_market_open
 from .gateway import broker_engine
-from ..quant import confluence_engine, IndexScannerEngine
+from ..quant import confluence_engine, index_scanner_engine
 
 class AutoTraderEngine:
     def __init__(self):
         self._default_max_capital: float = 3000.0 # Scaled for ₹10k portfolio
         self._default_max_positions: int = 3
-        self.index_scanner = IndexScannerEngine()
+        self.index_scanner = index_scanner_engine
 
         # Per-account isolated configs, positions, and execution logs
         self._account_configs: Dict[str, Dict[str, Any]] = {}
@@ -37,6 +37,28 @@ class AutoTraderEngine:
     @property
     def is_active(self) -> bool:
         return any(bool(cfg.get("is_active")) for cfg in self._account_configs.values())
+
+    def hydrate_active_accounts(self) -> int:
+        """Restores accounts with persisted Auto-Trader configs on server startup."""
+        if not self.supabase or not self.supabase.is_active:
+            return 0
+        loaded = 0
+        try:
+            res = self.supabase.client.table("user_preferences").select("account_id, autotrader").execute()
+            for row in (res.data or []):
+                acc_id = row.get("account_id")
+                cfg = row.get("autotrader")
+                if acc_id and isinstance(cfg, dict) and cfg.get("is_active"):
+                    self._account_configs[acc_id] = {
+                        "is_active": True,
+                        "max_capital_per_trade": float(cfg.get("max_capital_per_trade", self._default_max_capital)),
+                        "max_open_positions": int(cfg.get("max_open_positions", self._default_max_positions)),
+                        "notification_phone": cfg.get("notification_phone"),
+                    }
+                    loaded += 1
+        except Exception:
+            pass
+        return loaded
 
     def _get_config(self, account_id: str) -> Dict[str, Any]:
         if account_id not in self._account_configs:
@@ -94,7 +116,7 @@ class AutoTraderEngine:
             if sym not in user_positions:
                 buy = h.get("avg_buy_price", 100.0)
                 try:
-                    analysis = confluence_engine.analyze_stock(sym)
+                    analysis = confluence_engine.evaluate_stock(sym)
                     plan = analysis.get("trade_plan", {})
                     t1 = plan.get("target_1_price") or round(buy * 1.05, 2)
                     t2 = plan.get("target_2_price") or round(buy * 1.08, 2)
@@ -307,7 +329,7 @@ class AutoTraderEngine:
                         "quantity": qty,
                         "price": ltp,
                         "product": "CNC",
-                        "mode": "SANDBOX",
+                        "mode": overview.get("mode", "SANDBOX"),
                         "timestamp": now_str,
                     }
                     extra = {

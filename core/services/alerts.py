@@ -7,6 +7,7 @@ import os
 import json
 import hashlib
 import ipaddress
+import socket
 import urllib.parse
 import httpx
 from typing import Dict, Any, List, Optional
@@ -22,13 +23,34 @@ def _validate_public_webhook_url(url: Optional[str]) -> Optional[str]:
     host = parsed.hostname.lower()
     if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
         raise ValueError("Webhook URL cannot target local hosts.")
+
+    def _reject_bad_ip(ip_obj) -> None:
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            raise ValueError("Webhook URL cannot target private or internal IP ranges.")
+
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            raise ValueError("Webhook URL cannot target private IP ranges.")
+        _reject_bad_ip(ip)
     except ValueError as e:
         if "cannot target" in str(e):
             raise
+        # Hostname (not literal IP): resolve DNS and verify every target IP is public
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        except socket.gaierror as ge:
+            raise ValueError(f"Webhook hostname could not be resolved: {host}") from ge
+        if not infos:
+            raise ValueError(f"Webhook hostname resolved to no addresses: {host}")
+        for info in infos:
+            ip_str = info[4][0]
+            _reject_bad_ip(ipaddress.ip_address(ip_str))
     return clean
 
 
@@ -156,7 +178,7 @@ class AlertService:
         link_code = self.get_link_code(account_id)
         try:
             with httpx.Client(timeout=5.0) as client:
-                res = client.get(f"https://api.telegram.org/bot{token}/getUpdates", params={"limit": 30})
+                res = client.get(f"https://api.telegram.org/bot{token}/getUpdates", params={"limit": 100})
                 data = res.json()
                 if not data.get("ok"):
                     return {"success": False, "error": data.get("description", "Telegram getUpdates failed.")}
@@ -209,17 +231,6 @@ class AlertService:
                 return {"success": False, "error": data.get("description", "Telegram sendMessage failed.")}
         except Exception as e:
             return {"success": False, "error": str(e)}
-
-    def set_config(self, phone: Optional[str] = None, webhook: Optional[str] = None):
-        if phone is not None:
-            self.default_phone = phone
-            try:
-                from .supabase_service import supabase_service
-                supabase_service.set_setting("whatsapp_phone", phone)
-            except Exception:
-                pass
-        if webhook:
-            self.webhook_url = webhook
 
     def format_execution_alert(self, order_record: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> str:
         """
@@ -361,7 +372,7 @@ class AlertService:
 
         if target_webhook:
             try:
-                with httpx.Client(timeout=3.0) as client:
+                with httpx.Client(timeout=3.0, follow_redirects=False) as client:
                     res = client.post(target_webhook, json={"to": target_phone, "message": message})
                     return {"success": res.status_code in [200, 201], "status": res.status_code, "telegram": tg_result}
             except Exception as e:

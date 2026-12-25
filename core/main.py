@@ -88,9 +88,15 @@ _RATE_LIMITED_PREFIXES = (
     "/api/v1/scan/candles/",
     "/api/v1/scan/shareholding/",
     "/api/v1/scan/explain",
-    "/api/v1/scan/ipos/analyze-open",
+    "/api/v1/scan/market-brief",
+    "/api/v1/scan/ipos/analyze",
     "/api/v1/demat/connect",
+    "/api/v1/trade/order",
+    "/api/v1/trade/exit",
     "/api/v1/alerts/test",
+    "/api/v1/alerts/telegram/test",
+    "/api/v1/alerts/telegram/detect",
+    "/api/v1/alerts/whatsapp/send",
 )
 
 
@@ -100,6 +106,7 @@ async def lifespan(_app: FastAPI):
     from .services.ipo_service import ipo_tracker_service
     await asyncio.to_thread(run_migrations)
     await asyncio.to_thread(broker_engine.reconcile_pending_orders)
+    await asyncio.to_thread(autotrader_engine.hydrate_active_accounts)
     _worker_tasks["autotrader"] = asyncio.create_task(autotrader_background_worker())
     _worker_tasks["watchlist"] = asyncio.create_task(watchlist_alert_worker())
     _worker_tasks["broadcaster"] = asyncio.create_task(market_broadcaster_worker())
@@ -185,6 +192,13 @@ async def dynamic_guest_session_middleware(request: Request, call_next):
     if any(path.startswith(p) for p in _RATE_LIMITED_PREFIXES):
         client_ip = _get_client_ip(request)
         now_ts = time.time()
+        # Prune stale/empty buckets when dictionary grows to prevent unbounded memory growth
+        if len(_RATE_BUCKETS) > 1000:
+            stale_keys = [k for k, dq in _RATE_BUCKETS.items() if not dq or (now_ts - dq[-1]) > 60.0]
+            for sk in stale_keys:
+                _RATE_BUCKETS.pop(sk, None)
+            if len(_RATE_BUCKETS) > 2000:
+                _RATE_BUCKETS.clear()
         bucket = _RATE_BUCKETS[f"{client_ip}:{path}"]
         while bucket and (now_ts - bucket[0]) > 60.0:
             bucket.popleft()
