@@ -205,10 +205,10 @@ def test_sepa_risk_gate_and_ai_verdict_alignment():
         "trade_plan": {"stop_loss_pct": 14.34, "stop_loss_price": 32.15, "target_1_price": 48.3, "target_1_pct": 28.7},
     })
     assert "technical_structure_score_out_of_25" in telemetry["pillars"]
-    assert "fundamental_health_score_out_of_15" in telemetry["pillars"]
+    assert "fundamental_health_score_out_of_20" in telemetry["pillars"]
     fallback = svc._deterministic_fallback(telemetry)
     assert fallback["action_verdict"] == "WATCHLIST / WAIT"
-    assert "/15" in fallback["key_risk"]
+    assert "/20" in fallback["key_risk"]
 
 
 def test_regime_aware_beta_and_no_synthetic_pcr():
@@ -216,31 +216,123 @@ def test_regime_aware_beta_and_no_synthetic_pcr():
 
     bull_score, bull_details = confluence_engine._calc_pillar_1_regime(
         {"is_market_bullish": True, "adx_14": 25.0, "fii_dii_net_flow_cr": 500.0},
-        {"sector": "Defence & Aerospace"},
+        {"sector": "Capital Goods"},
         {},
     )
     bear_score, bear_details = confluence_engine._calc_pillar_1_regime(
         {"is_market_bullish": False, "adx_14": 25.0, "fii_dii_net_flow_cr": -500.0},
-        {"sector": "Defence & Aerospace"},
+        {"sector": "Capital Goods"},
         {},
     )
     assert bull_score > bear_score
     assert "DRAWDOWN RISK" in bear_details["regime_alignment"]
 
+    # Pillar 4 v2 uses real NSE delivery % + FII/DII shareholding (no synthetic PCR)
     p4_score, p4_details = confluence_engine._calc_pillar_4_institutional(
-        "AARNAV",
-        37.5,
-        {},
-        {"up_down_vol_ratio": 1.5, "vwap_20": 36.0, "vol_surge": 1.3, "rsi": 70.0},
+        "LEADER",
+        500.0,
+        {
+            "available": True,
+            "inst_pct": 28.0,
+            "fii_pct": 14.0,
+            "dii_pct": 14.0,
+            "promoter_pct": 55.0,
+            "fii_delta_qoq": 0.8,
+            "dii_delta_qoq": 0.6,
+            "inst_delta_qoq": 1.4,
+            "promoter_delta_qoq": 0.0,
+            "pledged_pct": 0.0,
+        },
+        {"deliv_pct": 62.0, "series": "EQ", "no_of_trades": 25000},
+        {"up_down_vol_ratio": 1.5, "vwap_20": 480.0, "day_change_pct": 1.2, "adtv_20_cr": 150.0},
     )
-    assert p4_score == 20.0
+    assert p4_score == 25.0
     assert "option_pcr" not in p4_details
-    assert "vwap_flow" in p4_details
+    assert "NSE Delivery" in p4_details["delivery_percentage"]
 
-    # Unavailable fundamentals should yield neutral 7.5/15 rather than mislabeling N/A as weak 1.5/15
+    # Pure Promoter + Public (0% FII/DII) scores dramatically lower on institutional pillar
+    p4_prom_only, p4_prom_details = confluence_engine._calc_pillar_4_institutional(
+        "MICRO",
+        50.0,
+        {
+            "available": True,
+            "inst_pct": 0.0,
+            "fii_pct": 0.0,
+            "dii_pct": 0.0,
+            "promoter_pct": 70.0,
+            "fii_delta_qoq": 0.0,
+            "dii_delta_qoq": 0.0,
+            "inst_delta_qoq": 0.0,
+            "promoter_delta_qoq": 0.0,
+            "pledged_pct": None,
+        },
+        {"deliv_pct": 25.0, "series": "EQ"},
+        {"up_down_vol_ratio": 0.5, "vwap_20": 50.0, "day_change_pct": 0.0},
+    )
+    assert p4_prom_only < 6.0
+    assert "Promoter + Public Only" in p4_prom_details["vwap_flow"]
+
+    # Unavailable fundamentals should yield conservative 4.5/20 (never free neutral 7.5/15 bypass)
     p5_na_score, p5_na_details = confluence_engine._calc_pillar_5_fundamental({})
-    assert p5_na_score == 7.5
+    assert p5_na_score == 4.5
     assert p5_na_details.get("fundamentals_unavailable") is True
+
+
+def test_scoring_v2_blocks_flat_illiquid_promoter_only_and_empty_candles():
+    from unittest.mock import patch
+    from core.quant.confluence import confluence_engine
+    from core.quant.scanner import IndexScannerEngine
+
+    bull_regime = {
+        "is_market_bullish": True,
+        "adx_14": 24.0,
+        "fii_dii_net_flow_cr": 1200.0,
+        "nifty_ret_63d": 2.0,
+        "nifty_ret_126d": 5.0,
+    }
+
+    # 1. Empty candles must return UNRATED / 0.0 (never ~70)
+    with patch.object(confluence_engine.market_data, "get_stock_profile", return_value={"symbol": "GHOST", "name": "Ghost Ltd", "sector": "NSE Equity", "ltp": 100.0}), \
+         patch.object(confluence_engine.market_data, "get_market_regime", return_value=bull_regime), \
+         patch.object(confluence_engine.market_data, "generate_candles", return_value=[]), \
+         patch.object(confluence_engine.market_data, "get_shareholding_pattern", return_value={"available": False}), \
+         patch.object(confluence_engine.market_data, "get_bhavcopy_entry", return_value=None):
+        res_empty = confluence_engine.evaluate_stock("GHOST")
+    assert res_empty["scored"] is False
+    assert res_empty["confluence_score"] == 0.0
+    assert res_empty["verdict"] == "INSUFFICIENT DATA"
+    assert res_empty["score_explanation"]["gated"] is True
+
+    # 2. Flat, low-volume, Promoter+Public-only stock must be capped well below 65
+    flat_candles = [
+        {"time": i, "open": 100.0, "high": 100.2, "low": 99.8, "close": 100.0, "volume": 500}
+        for i in range(250)
+    ]
+    with patch.object(confluence_engine.market_data, "get_stock_profile", return_value={"symbol": "DEAD", "name": "Dead Co", "sector": "NSE Equity", "ltp": 100.0}), \
+         patch.object(confluence_engine.market_data, "get_market_regime", return_value=bull_regime), \
+         patch.object(confluence_engine.market_data, "generate_candles", return_value=flat_candles), \
+         patch.object(confluence_engine.market_data, "get_shareholding_pattern", return_value={
+             "available": True, "inst_pct": 0.0, "fii_pct": 0.0, "dii_pct": 0.0, "promoter_pct": 74.0, "pledged_pct": 30.0
+         }), \
+         patch.object(confluence_engine.market_data, "get_bhavcopy_entry", return_value={
+             "series": "BE", "no_of_trades": 40, "deliv_pct": 90.0, "turnover_cr": 0.01
+         }):
+        res_dead = confluence_engine.evaluate_stock("DEAD")
+    assert res_dead["confluence_score"] <= 49.9
+    assert len(res_dead["gate_flags"]) >= 3
+    assert res_dead["verdict"] in ("NEUTRAL / WATCHLIST", "AVOID / BEARISH")
+    assert len(res_dead["score_explanation"]["drags"]) >= 2
+
+    # 3. Cross-sectional RS rank populates 1-99 percentiles accurately
+    sample = [
+        {"scored": True, "strategy_tags": [], "quality_metrics": {"bars_count": 250}, "trend_template": {"ibd_rs_raw": float(i), "has_full_history": True, "criteria_breakdown": {"c1_price_above_150_200": True, "c2_150_above_200": True, "c3_200_trending_up": True, "c4_50_above_150_200": True, "c5_price_above_50": True, "c6_price_30pct_above_52w_low": True, "c7_price_within_25pct_52w_high": True, "c8_rs_rank_above_70": False}}}
+        for i in range(10)
+    ]
+    IndexScannerEngine._apply_cross_sectional_rs_rank(sample)
+    assert sample[-1]["trend_template"]["rs_rank"] == 99
+    assert sample[-1]["trend_template"]["criteria_breakdown"]["c8_rs_rank_above_70"] is True
+    assert sample[0]["trend_template"]["rs_rank"] < 20
+    assert sample[0]["trend_template"]["criteria_breakdown"]["c8_rs_rank_above_70"] is False
 
 
 def test_news_sentiment_and_tradingagents_prompt():
