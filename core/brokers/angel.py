@@ -51,8 +51,12 @@ class AngelAdapter:
             raise ValueError("Angel One API Key, Client Code, and PIN are required.")
 
         with self._lock:
-            if not force_refresh and self.client is not None and self.auth_token and (time.time() - self._session_at) < 21600:
+            now = time.time()
+            if not force_refresh and self.client is not None and self.auth_token and (now - self._session_at) < 21600:
                 return self.client
+            if now < self._rate_limit_until:
+                wait_s = int(self._rate_limit_until - now) + 1
+                raise ConnectionError(f"Angel One rate-limit cooldown active ({wait_s}s remaining). Please retry shortly.")
 
             try:
                 from SmartApi import SmartConnect
@@ -83,7 +87,12 @@ class AngelAdapter:
                     self.last_auth_error = msg
                     raise ConnectionError(f"Angel One Login Failed: {msg}")
             except Exception as e:
-                logger.error(f"Failed to authenticate Angel One SmartAPI: {e}")
+                err_l = str(e).lower()
+                if "exceeding access rate" in err_l or "connection reset" in err_l or "connection aborted" in err_l or "timed out" in err_l:
+                    self._rate_limit_until = time.time() + 120.0
+                    logger.warning(f"Angel One login rate-limited/transient ({e}); cooling down 120s.")
+                else:
+                    logger.error(f"Failed to authenticate Angel One SmartAPI: {e}")
                 raise
 
     def get_holdings(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
