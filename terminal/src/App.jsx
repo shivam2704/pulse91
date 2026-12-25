@@ -212,17 +212,30 @@ export default function App() {
     setStockLoadError(null);
   };
 
-  // Close Stock Deep-Dive / Graph modal on Escape
+  const closeOverlayModals = () => {
+    setIsOrderModalOpen(false);
+    setIsWhatsAppModalOpen(false);
+    setIsWhatsAppConfigOpen(false);
+    setIsDematModalOpen(false);
+    setIsConnectBrokerOpen(false);
+    setIsNiftyChartOpen(false);
+    setIsAuthModalOpen(false);
+  };
+
+  // Close topmost modal on Escape (CommandPalette handles its own Escape first)
   useEffect(() => {
-    if (!isDeepDiveModalOpen) return;
+    if (!isDeepDiveModalOpen && !isOrderModalOpen) return;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !isOrderModalOpen && !isWhatsAppModalOpen) {
+      if (e.key !== 'Escape' || isCommandOpen) return;
+      if (isOrderModalOpen) {
+        setIsOrderModalOpen(false);
+      } else if (isDeepDiveModalOpen && !isWhatsAppModalOpen) {
         closeDeepDiveModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isDeepDiveModalOpen, isOrderModalOpen, isWhatsAppModalOpen]);
+  }, [isDeepDiveModalOpen, isOrderModalOpen, isWhatsAppModalOpen, isCommandOpen]);
 
   // Lock background page scroll whenever any modal is open
   useEffect(() => {
@@ -1640,12 +1653,19 @@ export default function App() {
         isOpen={isCommandOpen}
         onClose={() => setIsCommandOpen(false)}
         mondayPicks={mondayData?.picks || []}
-        onSelectStock={(sym) => fetchStockEvaluation(sym, true)}
+        onSelectStock={(sym) => {
+          closeOverlayModals();
+          fetchStockEvaluation(sym, true);
+        }}
         onSelectIndex={(key) => {
+          closeOverlayModals();
+          closeDeepDiveModal();
           setSelectedIndex(key);
           handleScanIndex(key);
         }}
         onSelectTab={(tab) => {
+          closeOverlayModals();
+          closeDeepDiveModal();
           setActiveMainTab(tab);
           if (tab === 'INDEX_SCAN' && !indexScanResult) handleScanIndex(selectedIndex);
           if (tab === 'RECENT_IPOS') {
@@ -1654,15 +1674,22 @@ export default function App() {
           }
         }}
         onOpenNiftyChart={() => {
+          closeOverlayModals();
           setChartIndexKey('NIFTY_50');
           setIsNiftyChartOpen(true);
         }}
         onOpenIndexChart={(key) => {
+          closeOverlayModals();
           setChartIndexKey(key || 'NIFTY_50');
           setIsNiftyChartOpen(true);
         }}
-        onOpenDemat={() => setIsDematModalOpen(true)}
+        onOpenDemat={() => {
+          closeOverlayModals();
+          setIsDematModalOpen(true);
+        }}
         onToggleBrief={() => {
+          closeOverlayModals();
+          closeDeepDiveModal();
           const next = !isBriefOpen;
           setIsBriefOpen(next);
           if (next && !marketBrief) fetchMarketBrief(false);

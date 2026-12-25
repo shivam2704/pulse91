@@ -212,8 +212,14 @@ export default function OrderExecutionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overscroll-contain">
-      <div className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[94dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overscroll-contain"
+      onClick={() => { if (!isSubmitting) onClose(); }}
+    >
+      <div
+        className="bg-[#0c101a] border border-[#20293d] rounded-2xl w-full max-w-lg max-h-[94dvh] sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header (pinned) */}
         <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 sm:px-5 sm:py-3.5 border-b border-[#1b2336]">
           <div className="flex items-center gap-2.5 min-w-0">
