@@ -486,10 +486,12 @@ def test_security_and_trading_safety_loophole_fixes(monkeypatch):
     assert client.post("/api/v1/demat/reset?amount=-500").status_code == 400
     assert client.post("/api/v1/demat/reset?amount=9999999999").status_code == 400
 
-    # 4. OWNER_ACCOUNT_ID fails closed in production
+    # 4. When OWNER_ACCOUNT_ID is unset, any authenticated (non-guest) user can use their own Demat;
+    #    guests remain blocked.
     monkeypatch.setenv("ENV", "production")
     monkeypatch.delenv("OWNER_ACCOUNT_ID", raising=False)
-    assert is_owner_account("some-user-id") is False
+    assert is_owner_account("some-user-id") is True
+    assert is_owner_account("GUEST_ABC123") is False
 
     # 5. OrderPayload preserves idempotency_key
     p = OrderPayload(symbol="TCS", quantity=1, side="BUY", idempotency_key="client-retry-123")
