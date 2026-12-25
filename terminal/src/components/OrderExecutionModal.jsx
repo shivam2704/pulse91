@@ -188,7 +188,10 @@ export default function OrderExecutionModal({
       };
       const result = await onConfirmOrder(orderPayload);
       if (result && result.success !== false) {
-        const execPrice = Number(result?.order?.price ?? ltp);
+        const execPrice = Number(result?.order?.price ?? result?.price ?? ltp);
+        const orderMode = result?.mode || result?.order?.mode || 'SANDBOX';
+        const orderStatus = result?.status || result?.order?.status || 'EXECUTED';
+        const orderSession = result?.order_session || result?.order?.order_session || 'LIVE_MARKET';
         setReceipt({
           symbol: stock.symbol,
           quantity: finalQty,
@@ -197,8 +200,12 @@ export default function OrderExecutionModal({
           slPrice: gttEnabled ? finalSl : null,
           targetPrice: gttEnabled ? finalTarget : null,
           product,
-          broker: result.broker || 'SANDBOX DEMAT',
-          orderId: result.order_id || `ORD-${Date.now().toString().slice(-6)}`,
+          mode: orderMode,
+          status: orderStatus,
+          orderSession,
+          slStatus: result?.sl_status || result?.order?.sl_status || 'NONE',
+          broker: result.broker || (orderMode === 'LIVE_DEMAT' ? 'LIVE DEMAT' : 'SANDBOX DEMAT'),
+          orderId: result.order_id || result?.order?.order_id || `ORD-${Date.now().toString().slice(-6)}`,
           timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         });
       } else {
@@ -233,7 +240,11 @@ export default function OrderExecutionModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-                  {receipt ? 'Order Executed & Filled! 🚀' : 'Execute Demat Order'}
+                  {receipt
+                    ? (receipt.status === 'SUBMITTED' || receipt.orderSession === 'AMO_PENDING'
+                        ? 'Order Submitted (AMO)! ⏳'
+                        : 'Order Executed & Filled! 🚀')
+                    : 'Execute Demat Order'}
                 </h3>
                 <span className="text-[10px] font-mono bg-[#161f30] text-gray-300 border border-[#24314c] px-2 py-0.5 rounded shrink-0">
                   {stock.symbol}
@@ -264,7 +275,7 @@ export default function OrderExecutionModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-emerald-400 font-bold flex items-center gap-1.5 text-xs">
                   <CheckCircle2 className="w-4 h-4" />
-                  STATUS: 100% FILLED (SANDBOX DEMAT)
+                  STATUS: {receipt.status === 'SUBMITTED' || receipt.orderSession === 'AMO_PENDING' ? 'SUBMITTED — AMO PENDING' : '100% FILLED'} ({receipt.broker})
                 </span>
                 <span className="font-mono text-[11px] text-gray-400">{receipt.timestamp}</span>
               </div>

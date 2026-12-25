@@ -787,6 +787,11 @@ export default function App() {
         fetchDemat();
         fetchAutotraderStatus();
         const price = data.order?.price || orderPayload.price;
+        const orderMode = data.order?.mode || demat?.mode || 'SANDBOX';
+        const orderStatus = data.order?.status || 'EXECUTED';
+        const orderSession = data.order?.order_session || 'LIVE_MARKET';
+        const isSubmittedAmo = orderStatus === 'SUBMITTED' || orderSession === 'AMO_PENDING';
+        const brokerLabel = orderMode === 'LIVE_DEMAT' ? (demat?.broker || 'LIVE DEMAT') : 'SANDBOX DEMAT';
         setOrderToast({
           type: 'BUY',
           symbol: orderPayload.symbol,
@@ -794,13 +799,20 @@ export default function App() {
           price: price,
           targetPrice: orderPayload.target_price,
           slPrice: orderPayload.sl_price,
-          message: `Order Filled: BUY ${orderPayload.quantity} ${orderPayload.symbol} @ ₹${price?.toFixed(2)}`
+          message: isSubmittedAmo
+            ? `Order Submitted (AMO): BUY ${orderPayload.quantity} ${orderPayload.symbol} @ ₹${price?.toFixed(2)} (${brokerLabel})`
+            : `Order Filled: BUY ${orderPayload.quantity} ${orderPayload.symbol} @ ₹${price?.toFixed(2)} (${brokerLabel})`
         });
         setTimeout(() => setOrderToast(null), 8000);
         return {
           success: true,
           order_id: data.order?.order_id,
-          broker: demat?.broker || 'SANDBOX DEMAT',
+          order: data.order,
+          mode: orderMode,
+          status: orderStatus,
+          order_session: orderSession,
+          sl_status: data.order?.sl_status,
+          broker: brokerLabel,
           price: price
         };
       } else {
