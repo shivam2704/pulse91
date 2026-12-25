@@ -122,6 +122,13 @@ class BrokerEngine:
                 except Exception as e:
                     import logging
                     logging.getLogger("pulse91.gateway").error(f"Error loading Supabase session for {acc_id}: {e}")
+            # Bound in-memory guest sessions to prevent unbounded RAM growth
+            if len(self._sessions) >= 500:
+                guest_keys = [k for k in self._sessions if k.startswith("GUEST_")]
+                if guest_keys:
+                    evict_k = guest_keys[0]
+                    self._sessions.pop(evict_k, None)
+                    self._adapters.pop(evict_k, None)
             self._sessions[acc_id] = sess
         return self._sessions[acc_id]
 
@@ -336,8 +343,16 @@ class BrokerEngine:
             invested = h["invested_value"]
             pnl = round(curr_val - invested, 2)
             pnl_pct = round((pnl / max(0.01, invested)) * 100, 2)
-            
-            day_change = round(curr_val * 0.0085, 2)
+
+            # Real day change (never fake +0.85%!); fallback to 0.0 when prev close isn't cached
+            day_change = 0.0
+            try:
+                cached_c = self.market_data._stock_candle_cache.get(f"{sym.upper()}_D", {}).get("candles") if hasattr(self.market_data, "_stock_candle_cache") else None
+                if cached_c and len(cached_c) >= 2 and cached_c[-2].get("close"):
+                    prev_c = float(cached_c[-2]["close"])
+                    day_change = round((ltp - prev_c) * qty, 2)
+            except Exception:
+                day_change = 0.0
             day_pnl += day_change
 
             total_invested += invested
@@ -647,14 +662,50 @@ class BrokerEngine:
 
         symbol = order_data["symbol"].upper()
         quantity = int(order_data.get("quantity", 1))
+        if quantity <= 0:
+            raise ValueError("Order quantity must be positive.")
         side = order_data.get("side", "BUY").upper()
         product = order_data.get("product", "CNC").upper()
         order_type = order_data.get("order_type", "MARKET").upper()
         client_order_tag = f"p91_{uuid.uuid4().hex[:16]}"
-        
+
         ltp = self.market_data.get_live_price(symbol)
-        execution_price = float(order_data.get("price") or ltp)
+        # Never trust client-supplied price for MARKET orders (prevents Sandbox ₹0.01 buy loophole)
+        if order_type == "MARKET" and ltp and ltp > 0:
+            execution_price = float(ltp)
+        else:
+            execution_price = float(order_data.get("price") or ltp)
+        if execution_price <= 0:
+            raise ValueError(f"Unable to determine a valid execution price for {symbol}.")
+
+        # Validate SL/Target direction on BUY orders
+        sl_in = order_data.get("sl_price")
+        tgt_in = order_data.get("target_price")
+        if side == "BUY":
+            if sl_in is not None and float(sl_in) >= execution_price:
+                raise ValueError(f"Stop-loss (₹{sl_in}) must be below entry price (₹{execution_price:.2f}).")
+            if tgt_in is not None and float(tgt_in) <= execution_price:
+                raise ValueError(f"Target price (₹{tgt_in}) must be above entry price (₹{execution_price:.2f}).")
+
         required_capital = round(execution_price * quantity, 2)
+
+        # Enforce daily loss limit on new BUY entries
+        if side == "BUY" and self._daily_loss_limit_inr > 0:
+            today_prefix = datetime.datetime.now().strftime("%Y-%m-%d")
+            realized_today = 0.0
+            for o in sess.get("orders") or []:
+                ts = str(o.get("timestamp") or o.get("created_at") or "")
+                if ts.startswith(today_prefix) and o.get("mode") == sess["active_mode"] and o.get("realized_pnl") is not None:
+                    realized_today += float(o["realized_pnl"])
+            if realized_today <= -self._daily_loss_limit_inr:
+                raise ValueError(f"Daily loss limit reached (₹{realized_today:.2f} vs limit -₹{self._daily_loss_limit_inr:.0f}). New BUY entries paused.")
+
+        # Block naked short-selling of CNC holdings in SANDBOX (prevents infinite cash loophole)
+        if side == "SELL" and sess["active_mode"] == "SANDBOX" and product == "CNC":
+            held = next((h for h in sess["holdings"] if h["symbol"] == symbol), None)
+            if not held or int(held.get("quantity") or 0) < quantity:
+                avail_qty = int(held.get("quantity") or 0) if held else 0
+                raise ValueError(f"Insufficient holdings to sell {quantity} shares of {symbol} (available: {avail_qty}).")
 
         available_cash = sess["available_cash"]
         if sess["active_mode"] == "LIVE_DEMAT":
@@ -814,48 +865,54 @@ class BrokerEngine:
             "sl_status": sl_status,
         }
         sess["orders"].insert(0, order_record)
+        if len(sess["orders"]) > 200:
+            del sess["orders"][200:]
+        if len(self._idempotency_cache) >= 1000:
+            self._idempotency_cache.pop(next(iter(self._idempotency_cache)), None)
         self._idempotency_cache[idempotency_key] = order_record
 
-        if side == "BUY":
-            sess["available_cash"] -= required_capital
-            if product == "CNC":
+        # Only mutate local cash/holdings ledger in SANDBOX (in LIVE_DEMAT, the broker is the source of truth!)
+        if sess["active_mode"] == "SANDBOX":
+            if side == "BUY":
+                sess["available_cash"] -= required_capital
+                if product == "CNC":
+                    existing = next((h for h in sess["holdings"] if h["symbol"] == symbol), None)
+                    if existing:
+                        new_qty = existing["quantity"] + quantity
+                        new_inv = existing["invested_value"] + required_capital
+                        existing["quantity"] = new_qty
+                        existing["invested_value"] = new_inv
+                        existing["avg_buy_price"] = round(new_inv / new_qty, 2)
+                    else:
+                        profile = self.market_data.get_stock_profile(symbol)
+                        sess["holdings"].append({
+                            "symbol": symbol,
+                            "company_name": profile["name"],
+                            "quantity": quantity,
+                            "avg_buy_price": execution_price,
+                            "invested_value": required_capital,
+                            "product": "CNC",
+                            "date_bought": datetime.datetime.now().strftime("%Y-%m-%d")
+                        })
+                else:
+                    sess["positions"].append({
+                        "position_id": f"POS_{order_id}",
+                        "symbol": symbol,
+                        "side": "BUY",
+                        "product": "MIS",
+                        "quantity": quantity,
+                        "entry_price": execution_price,
+                        "created_at": now_str
+                    })
+            else: # SELL
+                sess["available_cash"] += required_capital
                 existing = next((h for h in sess["holdings"] if h["symbol"] == symbol), None)
                 if existing:
-                    new_qty = existing["quantity"] + quantity
-                    new_inv = existing["invested_value"] + required_capital
-                    existing["quantity"] = new_qty
-                    existing["invested_value"] = new_inv
-                    existing["avg_buy_price"] = round(new_inv / new_qty, 2)
-                else:
-                    profile = self.market_data.get_stock_profile(symbol)
-                    sess["holdings"].append({
-                        "symbol": symbol,
-                        "company_name": profile["name"],
-                        "quantity": quantity,
-                        "avg_buy_price": execution_price,
-                        "invested_value": required_capital,
-                        "product": "CNC",
-                        "date_bought": datetime.datetime.now().strftime("%Y-%m-%d")
-                    })
-            else:
-                sess["positions"].append({
-                    "position_id": f"POS_{order_id}",
-                    "symbol": symbol,
-                    "side": "BUY",
-                    "product": "MIS",
-                    "quantity": quantity,
-                    "entry_price": execution_price,
-                    "created_at": now_str
-                })
-        else: # SELL
-            sess["available_cash"] += required_capital
-            existing = next((h for h in sess["holdings"] if h["symbol"] == symbol), None)
-            if existing:
-                if existing["quantity"] <= quantity:
-                    sess["holdings"].remove(existing)
-                else:
-                    existing["quantity"] -= quantity
-                    existing["invested_value"] = round(existing["quantity"] * existing["avg_buy_price"], 2)
+                    if existing["quantity"] <= quantity:
+                        sess["holdings"].remove(existing)
+                    else:
+                        existing["quantity"] -= quantity
+                        existing["invested_value"] = round(existing["quantity"] * existing["avg_buy_price"], 2)
 
         # Optional GTT Setup
         gtt_created = None
@@ -881,8 +938,8 @@ class BrokerEngine:
         except Exception:
             pass
 
-        # Supabase Persistence Sync
-        if self.supabase and self.supabase.is_active:
+        # Supabase Persistence Sync (SANDBOX ledger only; LIVE_DEMAT orders already tracked via intent/status)
+        if sess["active_mode"] == "SANDBOX" and self.supabase and self.supabase.is_active:
             try:
                 # 1. Upsert portfolio first (foreign key dependency for holdings!)
                 self.supabase.save_portfolio({
@@ -924,9 +981,17 @@ class BrokerEngine:
             return self._exit_position_locked(symbol, account_id)
 
     def _exit_position_locked(self, symbol: str, account_id: Optional[str] = None) -> Dict[str, Any]:
+        self._ensure_safety_state()
         sess = self._get_or_create_session(account_id)
+        acc_id = sess["account_id"]
+        if self.is_kill_switch_active(acc_id):
+            raise ValueError(f"AutoTrader kill switch is active: {self._kill_switch_accounts.get(acc_id, 'Manual/safety halt')}")
+        if self.count_unreconciled_orders(acc_id) > 0:
+            raise ValueError("Unreconciled orders exist; reconcile pending orders before exiting positions.")
         sym = symbol.upper()
         ltp = self.market_data.get_live_price(sym)
+        if not ltp or ltp <= 0:
+            raise ValueError(f"Unable to determine a valid live exit price for {sym}.")
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # 1. Check open MIS positions
@@ -977,8 +1042,14 @@ class BrokerEngine:
         b_name_hold = (sess["broker_name"] or "").lower()
         hold_key = "angel" if "angel" in b_name_hold else ("groww" if "groww" in b_name_hold else None)
         if sess["active_mode"] == "LIVE_DEMAT" and hold_key:
-            live_h = self.get_adapter(sess["account_id"], hold_key).fetch_live_holdings()
-            if live_h:
+            adapter_h = self.get_adapter(sess["account_id"], hold_key)
+            # Groww exposes fetch_live_holdings(); Angel One exposes get_holdings()
+            live_h = (
+                adapter_h.fetch_live_holdings()
+                if hold_key == "groww" and hasattr(adapter_h, "fetch_live_holdings")
+                else adapter_h.get_holdings()
+            )
+            if isinstance(live_h, list):
                 holdings_pool = live_h
 
         holding = next((h for h in holdings_pool if h["symbol"] == sym), None)
@@ -990,22 +1061,59 @@ class BrokerEngine:
             settled_amt = round(qty * ltp, 2)
 
             order_id = f"ORD_SELL_{uuid.uuid4().hex[:8].upper()}_{sym}"
+            idempotency_key = uuid.uuid4().hex
+            client_order_tag = f"p91_exit_{uuid.uuid4().hex[:12]}"
+            exit_status = "EXECUTED"
+
             if sess["active_mode"] == "LIVE_DEMAT":
+                from ..services.market_data import is_nse_market_open
+                if not is_nse_market_open():
+                    raise ValueError("Live market exit is only allowed during NSE market hours (09:15 - 15:30 IST).")
                 b_name = (sess["broker_name"] or "").lower()
                 broker_key = "angel" if "angel" in b_name else ("groww" if "groww" in b_name else None)
                 if broker_key:
-                    broker_res = self.get_adapter(sess["account_id"], broker_key).place_live_order({
-                        "symbol": sym,
-                        "quantity": qty,
-                        "side": "SELL",
-                        "product": "CNC",
-                        "order_type": "MARKET",
-                        "price": 0.0
-                    })
-                    if isinstance(broker_res, dict):
-                        bid = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
-                        if bid:
-                            order_id = str(bid)
+                    self._unreconciled_local.setdefault(acc_id, set()).add(idempotency_key)
+                    if self.supabase and self.supabase.is_active:
+                        self.supabase.reserve_order_intent({
+                            "order_id": order_id,
+                            "account_id": acc_id,
+                            "mode": sess["active_mode"],
+                            "symbol": sym,
+                            "side": "SELL",
+                            "product": "CNC",
+                            "quantity": qty,
+                            "price": ltp,
+                            "status": "PENDING_INTENT",
+                            "idempotency_key": idempotency_key,
+                            "client_order_tag": client_order_tag,
+                            "sl_status": "NONE",
+                        })
+                    try:
+                        broker_res = self.get_adapter(sess["account_id"], broker_key).place_live_order({
+                            "symbol": sym,
+                            "quantity": qty,
+                            "side": "SELL",
+                            "product": "CNC",
+                            "order_type": "MARKET",
+                            "price": 0.0,
+                            "tag": client_order_tag,
+                        })
+                        if isinstance(broker_res, dict):
+                            bid = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
+                            if bid:
+                                order_id = str(bid)
+                        self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
+                        exit_status = "SUBMITTED"
+                    except Exception as e:
+                        is_timeout = isinstance(e, TimeoutError) or "timeout" in str(e).lower()
+                        fail_status = "UNKNOWN_TIMEOUT" if is_timeout else "FAILED"
+                        if not is_timeout:
+                            self._unreconciled_local.get(acc_id, set()).discard(idempotency_key)
+                        if self.supabase and self.supabase.is_active:
+                            self.supabase.update_order_status(idempotency_key, {"status": fail_status})
+                        raise
+                    if self.supabase and self.supabase.is_active:
+                        self.supabase.update_order_status(idempotency_key, {"order_id": order_id, "status": exit_status})
                 else:
                     raise ValueError(f"Live sell routing is enabled for Groww and Angel One; {sess['broker_name']} is in read-only sync mode.")
 
@@ -1022,9 +1130,11 @@ class BrokerEngine:
                 "product": "CNC",
                 "quantity": qty,
                 "price": ltp,
-                "status": "EXECUTED",
+                "realized_pnl": pnl,
+                "status": exit_status,
                 "timestamp": now_str,
-                "mode": sess["active_mode"]
+                "mode": sess["active_mode"],
+                "idempotency_key": idempotency_key,
             }
             sess["orders"].insert(0, order_record)
 
@@ -1038,7 +1148,7 @@ class BrokerEngine:
             except Exception:
                 pass
 
-            if self.supabase and self.supabase.is_active:
+            if sess["active_mode"] == "SANDBOX" and self.supabase and self.supabase.is_active:
                 try:
                     self.supabase.save_portfolio({
                         "account_id": sess["account_id"],

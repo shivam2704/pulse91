@@ -46,15 +46,17 @@ def verify_guest_id(candidate: Optional[str]) -> Optional[str]:
 
 def is_owner_account(account_id: Optional[str]) -> bool:
     """
-    Single-owner compliance gate for live broker / live AutoTrader execution.
+    Optional single-owner gate for live broker / live AutoTrader execution.
     Checked strictly against the JWT-verified account_id (never client headers/metadata).
+    - When OWNER_ACCOUNT_ID is set: restricts live trading to that single owner account.
+    - When OWNER_ACCOUNT_ID is unset: any authenticated (non-guest) user can connect
+      and trade their own isolated Demat account.
     """
     if not account_id or str(account_id).startswith("GUEST_"):
         return False
     owner_id = (os.getenv("OWNER_ACCOUNT_ID") or "").strip()
     if owner_id:
         return hmac.compare_digest(str(account_id), owner_id)
-    # When OWNER_ACCOUNT_ID is not set, any authenticated (non-guest) user can connect their own Demat
     return True
 
 

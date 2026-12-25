@@ -34,14 +34,14 @@ def execute_order(
     try:
         res = broker_engine.place_order(payload.model_dump(), account_id=account_id)
         sym = payload.symbol.upper()
-        if payload.side.upper() == "BUY":
+        if payload.side.upper() == "BUY" and not res.get("idempotent_replay"):
             price = res["order"]["price"]
             if payload.sl_price and payload.target_price:
                 sl = payload.sl_price
                 t1 = payload.target_price
             else:
                 try:
-                    plan = confluence_engine.analyze_stock(sym).get("trade_plan", {})
+                    plan = confluence_engine.evaluate_stock(sym).get("trade_plan", {})
                     sl = payload.sl_price or plan.get("stop_loss_price") or round(price * 0.97, 2)
                     t1 = payload.target_price or plan.get("target_1_price") or round(price * 1.05, 2)
                 except Exception:

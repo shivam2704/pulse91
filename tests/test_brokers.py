@@ -9,12 +9,13 @@ def test_demat_portfolio(client):
 def test_order_execution_and_exit(client):
     client.post("/api/v1/demat/mode", json={"mode": "SANDBOX", "broker": "Pulse91 Sandbox", "account_id": "PULSE91-TEST"})
 
-    # 1. Place a test buy order
+    # 1. Place a test LIMIT buy order (explicit price avoids drift vs live MARKET LTP)
     buy_payload = {
         "symbol": "BEL",
         "quantity": 10,
         "side": "BUY",
         "product": "CNC",
+        "order_type": "LIMIT",
         "price": 295.0,
         "sl_price": 285.0,
         "target_price": 315.0
@@ -22,12 +23,13 @@ def test_order_execution_and_exit(client):
     buy_res = client.post("/api/v1/trade/order", json=buy_payload)
     assert buy_res.status_code == 200
 
-    # 2. Place an intraday MIS order (calibrated to ₹10k sandbox capital)
+    # 2. Place an intraday MIS LIMIT order (calibrated to ₹10k sandbox capital)
     mis_payload = {
         "symbol": "TATASTEEL",
         "quantity": 10,
         "side": "BUY",
         "product": "MIS",
+        "order_type": "LIMIT",
         "price": 148.5,
         "sl_price": 145.0,
         "target_price": 155.0
@@ -40,15 +42,27 @@ def test_order_execution_and_exit(client):
     assert exit_res.status_code == 200
 
 def test_whatsapp_alert_format_and_dispatch(client):
+    from core.main import app
+    from core.services.auth_service import get_current_user_id
+
     res = client.post("/api/v1/alerts/whatsapp/format?symbol=HAL")
     assert res.status_code == 200
     msg = res.json()["formatted_message"]
     assert "PULSE91 DALAL STREET ALERT" in msg
     assert "HAL" in msg
 
-    send_res = client.post("/api/v1/alerts/whatsapp/send", json={"symbol": "HAL", "phone_number": "+919876543210"})
-    assert send_res.status_code == 200
-    assert send_res.json()["success"] is True
+    # Guests must be blocked from dispatching arbitrary outbound alerts
+    guest_send = client.post("/api/v1/alerts/whatsapp/send", json={"symbol": "HAL", "phone_number": "+919876543210"})
+    assert guest_send.status_code == 401
+
+    # Authenticated user succeeds
+    app.dependency_overrides[get_current_user_id] = lambda: "AUTH_TEST_USER"
+    try:
+        send_res = client.post("/api/v1/alerts/whatsapp/send", json={"symbol": "HAL", "phone_number": "+919876543210"})
+        assert send_res.status_code == 200
+        assert send_res.json()["success"] is True
+    finally:
+        app.dependency_overrides.pop(get_current_user_id, None)
 
 def test_multi_tenant_user_isolation(client):
     from core.brokers import broker_engine
@@ -57,22 +71,24 @@ def test_multi_tenant_user_isolation(client):
     broker_engine.reset_sandbox(10000.0, account_id="USER-ALICE")
     broker_engine.reset_sandbox(10000.0, account_id="USER-BOB")
 
-    # 2. Alice buys BEL
+    # 2. Alice buys BEL (LIMIT so test checks deterministic ledger math)
     alice_order = {
         "symbol": "BEL",
         "quantity": 5,
         "side": "BUY",
         "product": "CNC",
+        "order_type": "LIMIT",
         "price": 295.0
     }
     broker_engine.place_order(alice_order, account_id="USER-ALICE")
 
-    # 3. Bob buys TATASTEEL
+    # 3. Bob buys TATASTEEL (LIMIT so test checks deterministic ledger math)
     bob_order = {
         "symbol": "TATASTEEL",
         "quantity": 10,
         "side": "BUY",
         "product": "CNC",
+        "order_type": "LIMIT",
         "price": 148.5
     }
     broker_engine.place_order(bob_order, account_id="USER-BOB")

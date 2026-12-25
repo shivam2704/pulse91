@@ -15,6 +15,7 @@ class OrderPayload(BaseModel):
     price: Optional[float] = Field(default=None, gt=0, le=1000000)
     sl_price: Optional[float] = Field(default=None, gt=0, le=1000000)
     target_price: Optional[float] = Field(default=None, gt=0, le=1000000)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
 class ExitPayload(BaseModel):
     symbol: str
