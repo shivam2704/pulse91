@@ -32,14 +32,51 @@ class AutoTraderEngine:
         self.managed_positions: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._account_logs: Dict[str, List[Dict[str, Any]]] = {}
         self._last_cycle_meta: Dict[str, Dict[str, str]] = {}
+        self._last_fill_check_ts: Dict[str, float] = {}
         self.supabase = supabase_service
 
     @property
     def is_active(self) -> bool:
         return any(bool(cfg.get("is_active")) for cfg in self._account_configs.values())
 
+    @property
+    def has_managed_auto_exits(self) -> bool:
+        """True when any account has an auto_exit=True or pending_fill=True position to guard."""
+        return any(
+            any(pos.get("auto_exit") or pos.get("pending_fill") for pos in positions.values())
+            for positions in self.managed_positions.values()
+        )
+
+    def _save_managed_positions(self, account_id: str) -> None:
+        """Persists only auto-exit/pending positions so restarts never drop live exit guards."""
+        if not self.supabase or not self.supabase.is_active or not account_id or account_id.startswith("GUEST_"):
+            return
+        try:
+            positions = self.managed_positions.get(account_id, {})
+            to_persist = {
+                sym: pos for sym, pos in positions.items()
+                if pos.get("auto_exit") or pos.get("pending_fill")
+            }
+            self.supabase.set_setting(f"managed_positions:{account_id}", to_persist)
+        except Exception:
+            pass
+
+    def _load_managed_positions(self, account_id: str) -> None:
+        """Hydrates persisted auto-exit/pending positions for an account into memory."""
+        if not self.supabase or not self.supabase.is_active or not account_id or account_id.startswith("GUEST_"):
+            return
+        try:
+            saved = self.supabase.get_setting(f"managed_positions:{account_id}")
+            if isinstance(saved, dict) and saved:
+                user_pos = self.managed_positions.setdefault(account_id, {})
+                for sym, pos in saved.items():
+                    if isinstance(pos, dict) and sym not in user_pos:
+                        user_pos[sym.upper()] = pos
+        except Exception:
+            pass
+
     def hydrate_active_accounts(self) -> int:
-        """Restores accounts with persisted Auto-Trader configs on server startup."""
+        """Restores accounts with persisted Auto-Trader configs AND managed auto-exit positions on startup."""
         if not self.supabase or not self.supabase.is_active:
             return 0
         loaded = 0
@@ -56,6 +93,27 @@ class AutoTraderEngine:
                         "notification_phone": cfg.get("notification_phone"),
                     }
                     loaded += 1
+        except Exception:
+            pass
+        try:
+            res_mp = (
+                self.supabase.client.table("settings")
+                .select("key, value")
+                .like("key", "managed_positions:%")
+                .execute()
+            )
+            for row in (res_mp.data or []):
+                key = row.get("key") or ""
+                if not key.startswith("managed_positions:"):
+                    continue
+                acc_id = key.split("managed_positions:", 1)[1]
+                val = row.get("value")
+                if acc_id and isinstance(val, dict) and val:
+                    user_pos = self.managed_positions.setdefault(acc_id, {})
+                    for sym, pos in val.items():
+                        if isinstance(pos, dict):
+                            user_pos[sym.upper()] = pos
+                            loaded += 1
         except Exception:
             pass
         return loaded
@@ -104,10 +162,11 @@ class AutoTraderEngine:
                 pass
 
     def _sync_with_holdings(self, account_id: Optional[str] = None):
-        """Auto-registers existing Demat holdings into Auto-Trader surveillance roster with real dynamic ATR levels"""
+        """Auto-registers existing Demat holdings into Auto-Trader surveillance roster with real dynamic ATR levels."""
         if not account_id:
             return
         acc_id = account_id
+        self._load_managed_positions(acc_id)
         overview = broker_engine.get_portfolio_overview(acc_id)
         holdings = overview.get("holdings", [])
         user_positions = self.managed_positions.setdefault(acc_id, {})
@@ -233,11 +292,16 @@ class AutoTraderEngine:
         stop_loss: float,
         target_2: Optional[float] = None,
         account_id: Optional[str] = None,
-        auto_exit: bool = True
+        auto_exit: bool = True,
+        pending_fill: bool = False,
+        order_id: Optional[str] = None,
+        product: str = "CNC",
+        sl_order_id: Optional[str] = None,
     ):
         """
         Registers a position into the autonomous quant daemon for continuous monitoring
-        and automatic exit upon reaching Target 1 (+5.55%) or Stop Loss (-2.78%).
+        and automatic exit upon reaching Target 1 or Stop Loss (persisted across restarts).
+        When pending_fill=True (e.g. AMO_PENDING), exits stay armed only after broker confirms fill.
         """
         if not account_id:
             import uuid
@@ -255,18 +319,146 @@ class AutoTraderEngine:
             "target_2": target_2 or round(entry_price * 1.0888, 2),
             "stop_loss": stop_loss,
             "entry_time": now_str,
-            "auto_exit": auto_exit
+            "auto_exit": auto_exit,
+            "pending_fill": pending_fill,
+            "order_id": order_id,
+            "product": product,
+            "sl_order_id": sl_order_id,
         }
+        if auto_exit or pending_fill:
+            self._save_managed_positions(acc_id)
 
     def unregister_position(self, symbol: str, account_id: Optional[str] = None):
         """
-        Removes a position when squared off manually.
+        Removes a position when squared off manually and updates persistence.
         """
         if not account_id:
             return
         acc_id = account_id
         if acc_id in self.managed_positions:
-            self.managed_positions[acc_id].pop(symbol.upper(), None)
+            removed = self.managed_positions[acc_id].pop(symbol.upper(), None)
+            if removed and (removed.get("auto_exit") or removed.get("pending_fill")):
+                self._save_managed_positions(acc_id)
+
+    def _reconcile_pending_fills(self, acc_id: str, overview: Dict[str, Any], cfg: Dict[str, Any], now_str: str) -> None:
+        """Checks live broker orderBook (throttled to every 30s) for AMO_PENDING buys; attaches SL on fill."""
+        user_positions = self.managed_positions.get(acc_id, {})
+        pending_syms = [s for s, p in user_positions.items() if p.get("pending_fill") and p.get("order_id")]
+        if not pending_syms or overview.get("mode") != "LIVE_DEMAT":
+            return
+
+        now_ts = datetime.datetime.now().timestamp()
+        if (now_ts - self._last_fill_check_ts.get(acc_id, 0.0)) < 30.0:
+            return
+        self._last_fill_check_ts[acc_id] = now_ts
+
+        b_name = (overview.get("broker") or "").lower()
+        if "angel" not in b_name:
+            return
+        adapter = broker_engine.get_adapter(acc_id, "angel")
+        if not hasattr(adapter, "get_order_book"):
+            return
+        try:
+            book = adapter.get_order_book() or []
+        except Exception:
+            return
+
+        by_id = {str(o.get("orderid") or o.get("order_id") or ""): o for o in book if isinstance(o, dict)}
+        dirty = False
+        for sym in list(pending_syms):
+            pos = user_positions.get(sym)
+            if not pos:
+                continue
+            oid = str(pos.get("order_id") or "")
+            row = by_id.get(oid)
+            if not row:
+                continue
+            st = str(row.get("status") or row.get("orderstatus") or "").strip().lower()
+            if st in ("complete", "filled", "executed"):
+                avg_px = row.get("averageprice")
+                try:
+                    if avg_px and float(avg_px) > 0:
+                        pos["entry_price"] = round(float(avg_px), 2)
+                except (TypeError, ValueError):
+                    pass
+                pos["pending_fill"] = False
+                dirty = True
+                # Prefer broker-native multi-day GTT (OCO Target+SL or single SL), fallback to STOPLOSS_LIMIT
+                protection_note = ""
+                if (pos.get("stop_loss") or pos.get("target_1")) and not pos.get("gtt_id") and not pos.get("sl_order_id"):
+                    gtt_attached = False
+                    if hasattr(adapter, "place_gtt_oco"):
+                        try:
+                            gtt_res = adapter.place_gtt_oco(
+                                symbol=sym,
+                                quantity=int(pos["quantity"]),
+                                target_price=float(pos["target_1"]) if pos.get("target_1") else None,
+                                sl_price=float(pos["stop_loss"]) if pos.get("stop_loss") else None,
+                                product=pos.get("product") or "CNC",
+                            )
+                            if gtt_res and gtt_res.get("gtt_id"):
+                                pos["gtt_id"] = str(gtt_res["gtt_id"])
+                                pos["sl_status"] = f"GTT_{gtt_res.get('type', 'ACTIVE')}"
+                                gtt_attached = True
+                                protection_note = f" | Broker GTT {gtt_res.get('type', '')} #{pos['gtt_id']}"
+                        except Exception:
+                            gtt_attached = False
+                    if not gtt_attached and pos.get("stop_loss"):
+                        try:
+                            sess = broker_engine._get_or_create_session(acc_id)
+                            sl_id, sl_status = broker_engine._attach_sl_with_retry(
+                                sess=sess,
+                                symbol=sym,
+                                quantity=int(pos["quantity"]),
+                                sl_price=float(pos["stop_loss"]),
+                                product=pos.get("product") or "CNC",
+                                parent_order_id=oid,
+                                idempotency_key=f"amo_sl_{oid}",
+                                client_order_tag=f"p91_amosl_{oid[-8:]}",
+                            )
+                            pos["sl_order_id"] = sl_id
+                            pos["sl_status"] = sl_status
+                            if sl_id:
+                                protection_note = f" | Broker SL #{sl_id}"
+                        except Exception:
+                            pass
+                self._add_log({
+                    "id": f"LOG_FILL_{uuid.uuid4().hex[:8]}_{sym}",
+                    "timestamp": now_str,
+                    "symbol": sym,
+                    "action": "BUY_FILLED",
+                    "reason": f"Live AMO filled @ ₹{pos['entry_price']:.2f}; exit guard active (T1 ₹{pos['target_1']}, SL ₹{pos['stop_loss']}){protection_note}",
+                    "quantity": pos["quantity"],
+                    "price": pos["entry_price"],
+                    "status": "FILLED",
+                    "whatsapp_notified": True,
+                }, account_id=acc_id)
+                whatsapp_alerter.dispatch_whatsapp(
+                    f"✅ *LIVE AMO FILLED: {sym}*\nQty: {pos['quantity']} @ ₹{pos['entry_price']:.2f}\nAuto-exit armed → T1: ₹{pos['target_1']} | SL: ₹{pos['stop_loss']}{protection_note}",
+                    cfg.get("notification_phone"),
+                    account_id=acc_id,
+                )
+            elif st in ("rejected", "cancelled", "canceled"):
+                user_positions.pop(sym, None)
+                dirty = True
+                self._add_log({
+                    "id": f"LOG_REJ_{uuid.uuid4().hex[:8]}_{sym}",
+                    "timestamp": now_str,
+                    "symbol": sym,
+                    "action": "BUY_CANCELLED",
+                    "reason": f"Live AMO {st.upper()} ({row.get('text') or oid}) — auto-exit removed",
+                    "quantity": pos["quantity"],
+                    "price": pos["entry_price"],
+                    "status": st.upper(),
+                    "whatsapp_notified": True,
+                }, account_id=acc_id)
+                whatsapp_alerter.dispatch_whatsapp(
+                    f"⚠️ *LIVE AMO {st.upper()}: {sym}*\nOrder {oid} was not filled. Auto-exit disarmed.",
+                    cfg.get("notification_phone"),
+                    account_id=acc_id,
+                )
+        if dirty:
+            self._save_managed_positions(acc_id)
 
     async def run_cycle(self, account_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -287,7 +479,12 @@ class AutoTraderEngine:
         if target_account_id:
             account_ids = [target_account_id]
         else:
-            account_ids = [aid for aid, cfg in list(self._account_configs.items()) if cfg.get("is_active")]
+            active_entries = {aid for aid, cfg in list(self._account_configs.items()) if cfg.get("is_active")}
+            active_exits = {
+                aid for aid, positions in list(self.managed_positions.items())
+                if any(p.get("auto_exit") or p.get("pending_fill") for p in positions.values())
+            }
+            account_ids = list(active_entries | active_exits)
 
         if not account_ids:
             return []
@@ -306,11 +503,16 @@ class AutoTraderEngine:
             self._sync_with_holdings(acc_id)
             user_positions = self.managed_positions.setdefault(acc_id, {})
 
-            # 1. EVALUATE EXITS
+            # 0. VERIFY PENDING AMO FILLS (and attach broker-native SL on fill)
+            self._reconcile_pending_fills(acc_id, overview, cfg, now_str)
+
+            # 1. EVALUATE EXITS (runs even if new auto-buy entries are toggled OFF!)
             positions_to_exit = []
             for sym, pos in list(user_positions.items()):
                 if not pos.get("auto_exit", False):
                     continue
+                if pos.get("pending_fill", False):
+                    continue  # Never sell before the live buy order actually fills!
                 ltp = market_data_engine.get_live_price(sym)
                 if not ltp or ltp <= 0:
                     continue
@@ -372,8 +574,12 @@ class AutoTraderEngine:
 
             for sym in positions_to_exit:
                 user_positions.pop(sym, None)
+            if positions_to_exit:
+                self._save_managed_positions(acc_id)
 
-            # 2. EVALUATE ENTRIES (MINERVINI VCP PIVOT BREAKOUTS)
+            # 2. EVALUATE ENTRIES (ONLY when Auto-Trader entries toggle is explicitly ON)
+            if not cfg.get("is_active"):
+                continue
             max_positions = int(cfg.get("max_open_positions", self._default_max_positions))
             max_cap = float(cfg.get("max_capital_per_trade", self._default_max_capital))
             if len(user_positions) < max_positions:

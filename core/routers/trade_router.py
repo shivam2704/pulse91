@@ -47,13 +47,23 @@ def execute_order(
                 except Exception:
                     sl = payload.sl_price or round(price * 0.97, 2)
                     t1 = payload.target_price or round(price * 1.05, 2)
+            order_rec = res["order"]
+            is_pending_fill = (
+                order_rec.get("status") == "SUBMITTED"
+                or order_rec.get("order_session") == "AMO_PENDING"
+            )
             autotrader_engine.register_position(
                 symbol=sym,
                 quantity=payload.quantity,
                 entry_price=price,
                 target_1=t1,
                 stop_loss=sl,
-                account_id=account_id
+                account_id=account_id,
+                auto_exit=True,
+                pending_fill=is_pending_fill,
+                order_id=order_rec.get("order_id"),
+                product=payload.product.upper(),
+                sl_order_id=order_rec.get("sl_order_id"),
             )
         else:
             autotrader_engine.unregister_position(sym, account_id=account_id)

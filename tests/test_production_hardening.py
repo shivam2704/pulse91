@@ -400,12 +400,21 @@ def test_angel_adapter_place_order_and_sl():
         assert amo_res["order_id"] == "ANG_AMO_N1"
         assert mock_client.placeOrder.call_args[0][0]["variety"] == "NORMAL"
 
+        # Native GTT OCO + fallback single SL GTT
+        mock_client.gttCreateRule.return_value = "GTT_777"
+        gtt_res = adapter.place_gtt_oco("RELIANCE", 1, target_price=1400.0, sl_price=1200.0, product="CNC")
+        assert gtt_res["gtt_id"] == "GTT_777"
+        assert gtt_res["type"] == "OCO"
+        assert mock_client.gttCreateRule.call_args[0][0]["gttType"] == "OCO"
+        assert mock_client.gttCreateRule.call_args[0][0]["stoplosstriggerprice"] == 1200.0
+
 
 def test_live_amo_requires_limit_and_sets_pending_fill():
     from unittest.mock import MagicMock, patch
     from core.brokers.gateway import BrokerEngine
 
     eng = BrokerEngine()
+    eng.supabase = None
     acc = "owner-amo-test"
     sess = eng._get_or_create_session(acc)
     sess["active_mode"] = "LIVE_DEMAT"
@@ -559,5 +568,74 @@ def test_security_and_trading_safety_loophole_fixes(monkeypatch):
     assert ex_res["success"] is True
     mock_angel.get_holdings.assert_called_once()
     mock_angel.place_live_order.assert_called_once()
+
+
+def test_autotrader_persistent_fill_aware_exit_guard():
+    from unittest.mock import patch, MagicMock
+    from core.brokers.autotrader import AutoTraderEngine
+
+    at = AutoTraderEngine()
+    saved_store = {}
+    mock_sb = MagicMock()
+    mock_sb.is_active = True
+    mock_sb.set_setting.side_effect = lambda k, v: saved_store.__setitem__(k, v)
+    mock_sb.get_setting.side_effect = lambda k, default=None: saved_store.get(k, default)
+    mock_sb.client.table.return_value.select.return_value.execute.return_value.data = []
+    mock_sb.client.table.return_value.select.return_value.like.return_value.execute.side_effect = lambda: MagicMock(
+        data=[{"key": k, "value": v} for k, v in saved_store.items() if k.startswith("managed_positions:")]
+    )
+    at.supabase = mock_sb
+
+    acc = "owner-exit-test"
+    # Register AMO_PENDING live buy (entries OFF: is_active=False!)
+    at.register_position(
+        symbol="MOTHERSON",
+        quantity=1,
+        entry_price=164.0,
+        target_1=178.64,
+        stop_loss=156.68,
+        account_id=acc,
+        auto_exit=True,
+        pending_fill=True,
+        order_id="ANG_ORD_99",
+        product="CNC",
+    )
+    assert f"managed_positions:{acc}" in saved_store
+    assert at.has_managed_auto_exits is True
+
+    # Simulate restart hydration
+    at2 = AutoTraderEngine()
+    at2.supabase = mock_sb
+    restored = at2.hydrate_active_accounts()
+    assert restored == 1
+    assert at2.managed_positions[acc]["MOTHERSON"]["pending_fill"] is True
+
+    # 1. While still OPEN in orderBook -> must NOT exit even if LTP crosses Target 1!
+    mock_angel = MagicMock()
+    mock_angel.get_order_book.return_value = [{"orderid": "ANG_ORD_99", "status": "open"}]
+    with patch("core.brokers.autotrader.is_nse_market_open", return_value=True), \
+         patch("core.brokers.autotrader.broker_engine.get_portfolio_overview", return_value={"mode": "LIVE_DEMAT", "broker": "ANGELONE", "holdings": []}), \
+         patch("core.brokers.autotrader.broker_engine.get_adapter", return_value=mock_angel), \
+         patch("core.brokers.autotrader.broker_engine.place_order") as mock_place, \
+         patch("core.brokers.autotrader.market_data_engine.get_live_price", return_value=180.0):
+        at2._run_cycle_sync()
+    mock_place.assert_not_called()
+    assert at2.managed_positions[acc]["MOTHERSON"]["pending_fill"] is True
+
+    # 2. Once orderBook reports COMPLETE -> flips pending_fill=False, attaches GTT/SL, and exits at Target 1!
+    at2._last_fill_check_ts.clear()
+    mock_angel.get_order_book.return_value = [{"orderid": "ANG_ORD_99", "status": "complete", "averageprice": "163.50"}]
+    mock_angel.place_gtt_oco.return_value = {"gtt_id": "GTT_99", "type": "OCO", "status": "ACTIVE"}
+    with patch("core.brokers.autotrader.is_nse_market_open", return_value=True), \
+         patch("core.brokers.autotrader.broker_engine.get_portfolio_overview", return_value={"mode": "LIVE_DEMAT", "broker": "ANGELONE", "holdings": []}), \
+         patch("core.brokers.autotrader.broker_engine.get_adapter", return_value=mock_angel), \
+         patch("core.brokers.autotrader.broker_engine.place_order") as mock_place, \
+         patch("core.brokers.autotrader.market_data_engine.get_live_price", return_value=180.0):
+        events = at2._run_cycle_sync()
+    mock_angel.place_gtt_oco.assert_called_once()
+    mock_place.assert_called_once()
+    assert mock_place.call_args[0][0]["side"] == "SELL"
+    assert len(events) == 1
+    assert "MOTHERSON" not in at2.managed_positions[acc]
 
 
