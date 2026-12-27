@@ -324,7 +324,7 @@ async def autotrader_background_worker():
     while True:
         _worker_heartbeats["autotrader"] = time.time()
         try:
-            if autotrader_engine.is_active:
+            if autotrader_engine.is_active or autotrader_engine.has_managed_auto_exits:
                 await autotrader_engine.run_cycle()
         except Exception as e:
             logger.error(f"AutoTrader background cycle error: {e}")

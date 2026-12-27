@@ -281,6 +281,106 @@ class AngelAdapter:
             "price": limit_px,
         })
 
+    def place_gtt_rule(
+        self,
+        symbol: str,
+        quantity: int,
+        trigger_price: float,
+        limit_price: Optional[float] = None,
+        side: str = "SELL",
+        product: str = "CNC",
+        timeperiod: int = 365,
+    ) -> Dict[str, Any]:
+        """Creates a single-leg multi-day broker-native GTT rule on Angel One SmartAPI."""
+        client = self.get_client()
+        tsym, token = self._resolve_symbol_token(symbol)
+        trig = round(float(trigger_price), 2)
+        side_u = side.upper()
+        if limit_price is None:
+            px = round(trig * (0.995 if side_u == "SELL" else 1.005), 2)
+        else:
+            px = round(float(limit_price), 2)
+        qty = int(quantity)
+        params = {
+            "tradingsymbol": tsym,
+            "symboltoken": token,
+            "exchange": "NSE",
+            "producttype": "DELIVERY" if product.upper() == "CNC" else "INTRADAY",
+            "transactiontype": side_u,
+            "price": px,
+            "qty": qty,
+            "disqty": qty,
+            "triggerprice": trig,
+            "timeperiod": int(timeperiod),
+        }
+        rule_id = client.gttCreateRule(params)
+        if not rule_id:
+            raise RuntimeError(f"Angel One gttCreateRule returned empty rule id for {tsym}")
+        logger.info(f"Angel One GTT rule created: id={rule_id} symbol={tsym} side={side_u} trigger={trig} price={px}")
+        return {"gtt_id": str(rule_id), "broker": "Angel One", "type": "SINGLE", "status": "ACTIVE"}
+
+    def place_gtt_oco(
+        self,
+        symbol: str,
+        quantity: int,
+        target_price: Optional[float],
+        sl_price: Optional[float],
+        product: str = "CNC",
+        timeperiod: int = 365,
+    ) -> Dict[str, Any]:
+        """
+        Places a broker-native GTT exit guard on Angel One:
+        - Uses OCO (Target + SL together) when both prices are supplied.
+        - Falls back to a single-leg SL GTT rule if OCO is unavailable or only SL is provided.
+        """
+        if target_price and sl_price:
+            try:
+                client = self.get_client()
+                tsym, token = self._resolve_symbol_token(symbol)
+                qty = int(quantity)
+                t_trig = round(float(target_price), 2)
+                s_trig = round(float(sl_price), 2)
+                params = {
+                    "tradingsymbol": tsym,
+                    "symboltoken": token,
+                    "exchange": "NSE",
+                    "producttype": "DELIVERY" if product.upper() == "CNC" else "INTRADAY",
+                    "transactiontype": "SELL",
+                    "gttType": "OCO",
+                    "price": round(t_trig * 0.995, 2),
+                    "qty": qty,
+                    "disqty": qty,
+                    "triggerprice": t_trig,
+                    "stoplossprice": round(s_trig * 0.995, 2),
+                    "stoplosstriggerprice": s_trig,
+                    "timeperiod": int(timeperiod),
+                }
+                rule_id = client.gttCreateRule(params)
+                if rule_id:
+                    logger.info(f"Angel One GTT OCO created: id={rule_id} symbol={tsym} target={t_trig} sl={s_trig}")
+                    return {"gtt_id": str(rule_id), "broker": "Angel One", "type": "OCO", "status": "ACTIVE"}
+            except Exception as e:
+                logger.warning(f"Angel One GTT OCO fallback to single SL GTT for {symbol}: {e}")
+        if sl_price:
+            return self.place_gtt_rule(symbol=symbol, quantity=quantity, trigger_price=sl_price, side="SELL", product=product, timeperiod=timeperiod)
+        if target_price:
+            return self.place_gtt_rule(symbol=symbol, quantity=quantity, trigger_price=target_price, side="SELL", product=product, timeperiod=timeperiod)
+        raise ValueError("place_gtt_oco requires target_price or sl_price.")
+
+    def cancel_gtt_rule(self, rule_id: str, symbol: str) -> Dict[str, Any]:
+        client = self.get_client()
+        tsym, token = self._resolve_symbol_token(symbol)
+        res = client.gttCancelRule({"id": int(rule_id) if str(rule_id).isdigit() else rule_id, "symboltoken": token, "exchange": "NSE"})
+        logger.info(f"Angel One GTT cancelled: id={rule_id} symbol={tsym}")
+        return {"cancelled": True, "gtt_id": str(rule_id), "raw": res}
+
+    def list_gtt_rules(self, status: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        client = self.get_client()
+        res = client.gttLists(status or ["NEW", "ACTIVE"], 1, 50)
+        if isinstance(res, dict) and res.get("status"):
+            return res.get("data") or []
+        return []
+
     def get_order_book(self) -> List[Dict[str, Any]]:
         client = self.get_client()
         try:
