@@ -639,3 +639,30 @@ def test_autotrader_persistent_fill_aware_exit_guard():
     assert "MOTHERSON" not in at2.managed_positions[acc]
 
 
+def test_angel_holdings_and_market_data_strip_eq_suffix():
+    from unittest.mock import MagicMock, patch
+    from core.brokers.angel import AngelAdapter
+    from core.services.market_data import MarketDataEngine
+
+    assert MarketDataEngine._normalize_nse_symbol("MOTHERSON-EQ") == "MOTHERSON"
+    assert MarketDataEngine._normalize_nse_symbol("INFY-BE") == "INFY"
+    assert MarketDataEngine._normalize_nse_symbol("tcs.ns") == "TCS"
+
+    adapter = AngelAdapter(api_key="k", client_code="c", pin="p", totp_secret="JBSWY3DPEHPK3PXP")
+    mock_client = MagicMock()
+    mock_client.holding.return_value = {
+        "status": True,
+        "data": [{
+            "tradingsymbol": "MOTHERSON-EQ",
+            "totalqty": 1,
+            "averageprice": 163.99,
+            "ltp": 166.97,
+            "producttype": "CNC",
+        }],
+    }
+    with patch.object(adapter, "get_client", return_value=mock_client):
+        holdings = adapter.get_holdings(force_refresh=True)
+    assert holdings[0]["symbol"] == "MOTHERSON"
+    assert holdings[0]["tradingsymbol"] == "MOTHERSON-EQ"
+
+

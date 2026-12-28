@@ -260,7 +260,8 @@ class ConfluenceEngine:
         ltp = float(profile.get("ltp") or 0.0)
         regime = self.market_data.get_market_regime()
 
-        # Shareholding & NSE Bhavcopy Delivery (skipped on bulk IPO pre-pass for speed)
+        # Shareholding requires per-stock Screener fetch (skipped on bulk pre-pass).
+        # NSE Bhavcopy is a single daily cached CSV covering all stocks, so always include it!
         shareholding: Dict[str, Any] = {"available": False}
         bhavcopy: Optional[Dict[str, Any]] = None
         if include_live_fundamentals:
@@ -268,10 +269,10 @@ class ConfluenceEngine:
                 shareholding = self.market_data.get_shareholding_pattern(sym) or {"available": False}
             except Exception:
                 shareholding = {"available": False}
-            try:
-                bhavcopy = self.market_data.get_bhavcopy_entry(sym)
-            except Exception:
-                bhavcopy = None
+        try:
+            bhavcopy = self.market_data.get_bhavcopy_entry(sym)
+        except Exception:
+            bhavcopy = None
 
         # Fetch authentic historical candles
         candles = self.market_data.generate_candles(sym, "D")

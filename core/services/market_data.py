@@ -302,8 +302,20 @@ class MarketDataEngine:
             self._record_feed_failure()
         return None
 
+    @staticmethod
+    def _normalize_nse_symbol(symbol: str) -> str:
+        """Strips broker/feed suffixes (-EQ, -BE, -BZ, .NS, .BO) for canonical NSE symbol lookup."""
+        sym = str(symbol or "").strip().upper()
+        for ext in (".NS", ".BO"):
+            if sym.endswith(ext):
+                sym = sym[: -len(ext)]
+        for ser in ("-EQ", "-BE", "-BZ", "-SM", "-ST"):
+            if sym.endswith(ser):
+                sym = sym[: -len(ser)]
+        return sym.strip()
+
     def get_live_price(self, symbol: str, fallback_price: Optional[float] = None) -> float:
-        sym = symbol.upper()
+        sym = self._normalize_nse_symbol(symbol)
         if sym in ["NIFTY_50", "NIFTY50", "NIFTY", "^NSEI"]:
             return self._fetch_real_nifty().get("ltp") or 0.0
         if sym in ["SENSEX", "BSESN", "^BSESN"]:
@@ -726,7 +738,7 @@ class MarketDataEngine:
         Fetches real historical OHLCV exchange candles with moving averages (20, 50, 200)
         for any Indian equity or index. Returns [] if upstream is unreachable and no cache exists.
         """
-        sym = symbol.upper()
+        sym = self._normalize_nse_symbol(symbol)
         real_candles = self._fetch_stock_candles(sym, timeframe)
         return real_candles or []
 
@@ -1157,7 +1169,7 @@ class MarketDataEngine:
         return self._fetch_screener_snapshot(symbol)["fundamentals"]
 
     def get_stock_profile(self, symbol: str, include_live_fundamentals: bool = True) -> Dict[str, Any]:
-        sym = symbol.strip().upper()
+        sym = self._normalize_nse_symbol(symbol)
 
         if sym in self.stock_meta:
             meta = self.stock_meta[sym]
