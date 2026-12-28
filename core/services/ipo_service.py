@@ -33,7 +33,7 @@ _SCAN_TTL_SECS = 15 * 60
 
 class IPOTrackerService:
     _WEEKLY_CACHE_KEY = "ipo_weekly_1y_cache"
-    _CACHE_VERSION = 3
+    _CACHE_VERSION = 4
 
     def __init__(self):
         self._core_symbols = set(market_data_engine.stock_meta.keys())
@@ -142,16 +142,30 @@ class IPOTrackerService:
 
         import gc
         symbols = [item["symbol"] for item in target_items]
-        evaluated: List[Dict[str, Any]] = []
+        prepass: List[Dict[str, Any]] = []
         for idx, sym in enumerate(symbols):
             res = _eval_one(sym, include_live_fundamentals=False)
             if res is not None:
-                if (res.get("confluence_score") or 0) >= 65.0:
-                    # Re-verify contenders with live fundamentals so table & detail card scores match 100%
-                    refined = _eval_one(sym, include_live_fundamentals=True)
-                    if refined is not None:
-                        res = refined
-                evaluated.append(res)
+                prepass.append(res)
+            if (idx + 1) % 25 == 0:
+                gc.collect()
+
+        # Pass 2: In Scoring v2, pass 1 skips Screener shareholding + fundamentals
+        # (max ~59-62 even for strong leaders!). Re-evaluate the top candidates (>= 45,
+        # capped at 60 to keep scan fast) with full live Screener data so table & detail match 100%.
+        prepass.sort(key=lambda x: x.get("confluence_score") or 0.0, reverse=True)
+        refine_syms = {
+            r["symbol"] for r in prepass[:60]
+            if r.get("scored", True) and (r.get("confluence_score") or 0.0) >= 45.0
+        }
+        evaluated: List[Dict[str, Any]] = []
+        for idx, res in enumerate(prepass):
+            sym = res.get("symbol")
+            if sym in refine_syms:
+                refined = _eval_one(sym, include_live_fundamentals=True)
+                if refined is not None:
+                    res = refined
+            evaluated.append(res)
             if (idx + 1) % 25 == 0:
                 gc.collect()
         gc.collect()

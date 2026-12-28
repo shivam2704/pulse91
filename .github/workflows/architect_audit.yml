@@ -31,6 +31,7 @@ jobs:
           cache: 'pip'
 
       - name: Set up Node 20
+        if: github.event_name != 'pull_request'
         uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -38,20 +39,27 @@ jobs:
           cache-dependency-path: terminal/package-lock.json
 
       - name: Install Backend Dependencies
+        if: github.event_name != 'pull_request'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Run Pytest
+        if: github.event_name != 'pull_request'
         run: |
           python -m pytest tests/test_api.py tests/test_brokers.py tests/test_production_hardening.py tests/test_roadmap_features.py -v --tb=short
           python -m pytest tests/test_quant.py -v --tb=short || echo "::warning::Live NSE quant scan failed on CI runner (NSE blocks Azure IPs)."
 
       - name: Build Frontend
+        if: github.event_name != 'pull_request'
         working-directory: terminal
         run: |
           npm ci
           npm run build
+
+      - name: Install httpx for PR Diff Audit
+        if: github.event_name == 'pull_request'
+        run: pip install -q httpx
 
       - name: Run Autonomous Senior Architect Diff Audit
         env:

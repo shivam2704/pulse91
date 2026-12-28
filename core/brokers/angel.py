@@ -117,9 +117,12 @@ class AngelAdapter:
                         pnl = round(cur_val - invested, 2)
                         pnl_pct = round((pnl / invested * 100) if invested > 0 else 0.0, 2)
 
+                        raw_tsym = str(h.get("tradingsymbol") or "STOCK").strip().upper()
+                        clean_sym = raw_tsym.rsplit("-", 1)[0] if raw_tsym.endswith(("-EQ", "-BE", "-BZ", "-SM", "-ST")) else raw_tsym
                         formatted.append({
-                            "symbol": h.get("tradingsymbol", "STOCK"),
-                            "company_name": h.get("tradingsymbol", "STOCK"),
+                            "symbol": clean_sym,
+                            "tradingsymbol": raw_tsym,
+                            "company_name": clean_sym,
                             "quantity": qty,
                             "avg_buy_price": avg_p,
                             "ltp": ltp,
