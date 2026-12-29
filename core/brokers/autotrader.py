@@ -340,11 +340,78 @@ class AutoTraderEngine:
             if removed and (removed.get("auto_exit") or removed.get("pending_fill")):
                 self._save_managed_positions(acc_id)
 
+    def _attach_broker_protection(
+        self,
+        acc_id: str,
+        adapter: Any,
+        sym: str,
+        pos: Dict[str, Any],
+        oid: str,
+    ) -> str:
+        """Attaches Angel One native multi-day GTT OCO (fallback to STOPLOSS_LIMIT); returns note."""
+        if not (pos.get("stop_loss") or pos.get("target_1")) or pos.get("gtt_id") or pos.get("sl_order_id"):
+            return ""
+        if hasattr(adapter, "place_gtt_oco"):
+            try:
+                gtt_res = adapter.place_gtt_oco(
+                    symbol=sym,
+                    quantity=int(pos["quantity"]),
+                    target_price=float(pos["target_1"]) if pos.get("target_1") else None,
+                    sl_price=float(pos["stop_loss"]) if pos.get("stop_loss") else None,
+                    product=pos.get("product") or "CNC",
+                )
+                if gtt_res and gtt_res.get("gtt_id"):
+                    pos["gtt_id"] = str(gtt_res["gtt_id"])
+                    pos["sl_status"] = f"GTT_{gtt_res.get('type', 'ACTIVE')}"
+                    return f" | Broker GTT {gtt_res.get('type', '')} #{pos['gtt_id']}"
+            except Exception:
+                pass
+        if pos.get("stop_loss"):
+            try:
+                sess = broker_engine._get_or_create_session(acc_id)
+                sl_id, sl_status = broker_engine._attach_sl_with_retry(
+                    sess=sess,
+                    symbol=sym,
+                    quantity=int(pos["quantity"]),
+                    sl_price=float(pos["stop_loss"]),
+                    product=pos.get("product") or "CNC",
+                    parent_order_id=oid or sym,
+                    idempotency_key=f"amo_sl_{oid or sym}",
+                    client_order_tag=f"p91_amosl_{(oid or sym)[-8:]}",
+                )
+                pos["sl_order_id"] = sl_id
+                pos["sl_status"] = sl_status
+                if sl_id:
+                    return f" | Broker SL #{sl_id}"
+            except Exception:
+                pass
+        return ""
+
     def _reconcile_pending_fills(self, acc_id: str, overview: Dict[str, Any], cfg: Dict[str, Any], now_str: str) -> None:
-        """Checks live broker orderBook (throttled to every 30s) for AMO_PENDING buys; attaches SL on fill."""
+        """
+        Throttled (every 30s) live reconciliation for Angel One:
+        1. Confirms pending AMO fills via today's `orderBook()`, falling back to settled `holdings`
+           when a prior-day order has already rolled off `orderBook()`.
+        2. Self-heals protection: for any filled `auto_exit=True` position missing both
+           `gtt_id` and `sl_order_id`, attaches native GTT OCO (fallback to STOPLOSS_LIMIT).
+        """
+        if overview.get("mode") != "LIVE_DEMAT":
+            return
+        b_name = (overview.get("broker") or "").lower()
+        if "angel" not in b_name:
+            return
+
         user_positions = self.managed_positions.get(acc_id, {})
         pending_syms = [s for s, p in user_positions.items() if p.get("pending_fill") and p.get("order_id")]
-        if not pending_syms or overview.get("mode") != "LIVE_DEMAT":
+        unprotected_syms = [
+            s for s, p in user_positions.items()
+            if p.get("auto_exit")
+            and not p.get("pending_fill")
+            and (p.get("stop_loss") or p.get("target_1"))
+            and not p.get("gtt_id")
+            and not p.get("sl_order_id")
+        ]
+        if not pending_syms and not unprotected_syms:
             return
 
         now_ts = datetime.datetime.now().timestamp()
@@ -352,82 +419,86 @@ class AutoTraderEngine:
             return
         self._last_fill_check_ts[acc_id] = now_ts
 
-        b_name = (overview.get("broker") or "").lower()
-        if "angel" not in b_name:
-            return
         adapter = broker_engine.get_adapter(acc_id, "angel")
-        if not hasattr(adapter, "get_order_book"):
-            return
-        try:
-            book = adapter.get_order_book() or []
-        except Exception:
-            return
+        by_id: Dict[str, Dict[str, Any]] = {}
+        if pending_syms and hasattr(adapter, "get_order_book"):
+            try:
+                book = adapter.get_order_book() or []
+                by_id = {str(o.get("orderid") or o.get("order_id") or ""): o for o in book if isinstance(o, dict)}
+            except Exception:
+                by_id = {}
 
-        by_id = {str(o.get("orderid") or o.get("order_id") or ""): o for o in book if isinstance(o, dict)}
+        # Canonical holdings map (strips -EQ/-BE/-BZ suffixes) for prior-day settled orders
+        holdings_by_sym: Dict[str, Dict[str, Any]] = {}
+        for h in (overview.get("holdings") or []):
+            hs = str(h.get("symbol") or "").strip().upper()
+            for ser in ("-EQ", "-BE", "-BZ", "-SM", "-ST"):
+                if hs.endswith(ser):
+                    hs = hs[: -len(ser)]
+            if hs:
+                holdings_by_sym[hs] = h
+
+        today_iso = datetime.datetime.now().strftime("%Y-%m-%d")
         dirty = False
+
+        # A. Reconcile pending AMO fills
         for sym in list(pending_syms):
             pos = user_positions.get(sym)
             if not pos:
                 continue
             oid = str(pos.get("order_id") or "")
             row = by_id.get(oid)
-            if not row:
-                continue
-            st = str(row.get("status") or row.get("orderstatus") or "").strip().lower()
-            if st in ("complete", "filled", "executed"):
-                avg_px = row.get("averageprice")
-                try:
-                    if avg_px and float(avg_px) > 0:
-                        pos["entry_price"] = round(float(avg_px), 2)
-                except (TypeError, ValueError):
-                    pass
+            filled_via = None
+
+            if row:
+                st = str(row.get("status") or row.get("orderstatus") or "").strip().lower()
+                if st in ("complete", "filled", "executed"):
+                    filled_via = "ORDERBOOK"
+                    avg_px = row.get("averageprice")
+                    try:
+                        if avg_px and float(avg_px) > 0:
+                            pos["entry_price"] = round(float(avg_px), 2)
+                    except (TypeError, ValueError):
+                        pass
+                elif st in ("rejected", "cancelled", "canceled"):
+                    user_positions.pop(sym, None)
+                    dirty = True
+                    self._add_log({
+                        "id": f"LOG_REJ_{uuid.uuid4().hex[:8]}_{sym}",
+                        "timestamp": now_str,
+                        "symbol": sym,
+                        "action": "BUY_CANCELLED",
+                        "reason": f"Live AMO {st.upper()} ({row.get('text') or oid}) — auto-exit removed",
+                        "quantity": pos["quantity"],
+                        "price": pos["entry_price"],
+                        "status": st.upper(),
+                        "whatsapp_notified": True,
+                    }, account_id=acc_id)
+                    whatsapp_alerter.dispatch_whatsapp(
+                        f"⚠️ *LIVE AMO {st.upper()}: {sym}*\nOrder {oid} was not filled. Auto-exit disarmed.",
+                        cfg.get("notification_phone"),
+                        account_id=acc_id,
+                    )
+                    continue
+            else:
+                # Order absent from today's orderBook: if from a prior day and already settled in holdings, mark filled!
+                entry_date = str(pos.get("entry_time") or "")[:10]
+                settled_h = holdings_by_sym.get(sym)
+                if entry_date and entry_date < today_iso and settled_h and int(settled_h.get("quantity") or 0) >= int(pos.get("quantity") or 1):
+                    filled_via = "HOLDINGS"
+                    if settled_h.get("avg_buy_price"):
+                        pos["entry_price"] = round(float(settled_h["avg_buy_price"]), 2)
+
+            if filled_via:
                 pos["pending_fill"] = False
                 dirty = True
-                # Prefer broker-native multi-day GTT (OCO Target+SL or single SL), fallback to STOPLOSS_LIMIT
-                protection_note = ""
-                if (pos.get("stop_loss") or pos.get("target_1")) and not pos.get("gtt_id") and not pos.get("sl_order_id"):
-                    gtt_attached = False
-                    if hasattr(adapter, "place_gtt_oco"):
-                        try:
-                            gtt_res = adapter.place_gtt_oco(
-                                symbol=sym,
-                                quantity=int(pos["quantity"]),
-                                target_price=float(pos["target_1"]) if pos.get("target_1") else None,
-                                sl_price=float(pos["stop_loss"]) if pos.get("stop_loss") else None,
-                                product=pos.get("product") or "CNC",
-                            )
-                            if gtt_res and gtt_res.get("gtt_id"):
-                                pos["gtt_id"] = str(gtt_res["gtt_id"])
-                                pos["sl_status"] = f"GTT_{gtt_res.get('type', 'ACTIVE')}"
-                                gtt_attached = True
-                                protection_note = f" | Broker GTT {gtt_res.get('type', '')} #{pos['gtt_id']}"
-                        except Exception:
-                            gtt_attached = False
-                    if not gtt_attached and pos.get("stop_loss"):
-                        try:
-                            sess = broker_engine._get_or_create_session(acc_id)
-                            sl_id, sl_status = broker_engine._attach_sl_with_retry(
-                                sess=sess,
-                                symbol=sym,
-                                quantity=int(pos["quantity"]),
-                                sl_price=float(pos["stop_loss"]),
-                                product=pos.get("product") or "CNC",
-                                parent_order_id=oid,
-                                idempotency_key=f"amo_sl_{oid}",
-                                client_order_tag=f"p91_amosl_{oid[-8:]}",
-                            )
-                            pos["sl_order_id"] = sl_id
-                            pos["sl_status"] = sl_status
-                            if sl_id:
-                                protection_note = f" | Broker SL #{sl_id}"
-                        except Exception:
-                            pass
+                protection_note = self._attach_broker_protection(acc_id, adapter, sym, pos, oid)
                 self._add_log({
                     "id": f"LOG_FILL_{uuid.uuid4().hex[:8]}_{sym}",
                     "timestamp": now_str,
                     "symbol": sym,
                     "action": "BUY_FILLED",
-                    "reason": f"Live AMO filled @ ₹{pos['entry_price']:.2f}; exit guard active (T1 ₹{pos['target_1']}, SL ₹{pos['stop_loss']}){protection_note}",
+                    "reason": f"Live AMO filled ({filled_via}) @ ₹{pos['entry_price']:.2f}; exit guard active (T1 ₹{pos['target_1']}, SL ₹{pos['stop_loss']}){protection_note}",
                     "quantity": pos["quantity"],
                     "price": pos["entry_price"],
                     "status": "FILLED",
@@ -438,25 +509,33 @@ class AutoTraderEngine:
                     cfg.get("notification_phone"),
                     account_id=acc_id,
                 )
-            elif st in ("rejected", "cancelled", "canceled"):
-                user_positions.pop(sym, None)
+
+        # B. Self-heal any filled auto_exit=True position missing GTT/SL protection
+        for sym in list(unprotected_syms):
+            pos = user_positions.get(sym)
+            if not pos or pos.get("gtt_id") or pos.get("sl_order_id"):
+                continue
+            oid = str(pos.get("order_id") or sym)
+            protection_note = self._attach_broker_protection(acc_id, adapter, sym, pos, oid)
+            if protection_note:
                 dirty = True
                 self._add_log({
-                    "id": f"LOG_REJ_{uuid.uuid4().hex[:8]}_{sym}",
+                    "id": f"LOG_GTT_{uuid.uuid4().hex[:8]}_{sym}",
                     "timestamp": now_str,
                     "symbol": sym,
-                    "action": "BUY_CANCELLED",
-                    "reason": f"Live AMO {st.upper()} ({row.get('text') or oid}) — auto-exit removed",
+                    "action": "GTT_ARMED",
+                    "reason": f"Auto-attached protection for {sym}{protection_note}",
                     "quantity": pos["quantity"],
                     "price": pos["entry_price"],
-                    "status": st.upper(),
+                    "status": "ACTIVE",
                     "whatsapp_notified": True,
                 }, account_id=acc_id)
                 whatsapp_alerter.dispatch_whatsapp(
-                    f"⚠️ *LIVE AMO {st.upper()}: {sym}*\nOrder {oid} was not filled. Auto-exit disarmed.",
+                    f"🛡️ *BROKER PROTECTION ARMED: {sym}*\nT1: ₹{pos['target_1']} | SL: ₹{pos['stop_loss']}{protection_note}",
                     cfg.get("notification_phone"),
                     account_id=acc_id,
                 )
+
         if dirty:
             self._save_managed_positions(acc_id)
 
@@ -539,6 +618,14 @@ class AutoTraderEngine:
                         "realized_pnl_pct": pnl_pct,
                         "reason": f"🎯 Target 1 Achieved (+{pnl_pct}%)" if is_t1 else f"🛑 Stop-Loss Triggered ({pnl_pct}%)",
                     }
+                    # Cancel any active broker GTT rule before placing a market SELL exit
+                    if overview.get("mode") == "LIVE_DEMAT" and pos.get("gtt_id") and "angel" in (overview.get("broker") or "").lower():
+                        try:
+                            adapter_exit = broker_engine.get_adapter(acc_id, "angel")
+                            if hasattr(adapter_exit, "cancel_gtt_rule"):
+                                adapter_exit.cancel_gtt_rule(str(pos["gtt_id"]), sym)
+                        except Exception:
+                            pass
                     try:
                         broker_engine.place_order({
                             "symbol": sym,
