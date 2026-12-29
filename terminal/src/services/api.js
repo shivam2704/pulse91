@@ -102,6 +102,8 @@ export const api = {
   // Demat & Portfolio Ledger
   demat: {
     getOverview: () => request('/api/v1/demat/overview'),
+    getDepth: (symbol, refresh = false) =>
+      request(`/api/v1/demat/depth/${encodeURIComponent(symbol)}${refresh ? '?refresh=true' : ''}`),
     resetSandbox: (capital = 10000.0) => request('/api/v1/demat/reset', {
       method: 'POST',
       body: JSON.stringify({ amount: capital })

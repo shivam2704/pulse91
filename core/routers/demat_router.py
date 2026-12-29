@@ -4,12 +4,13 @@ API endpoints for Live Demat Portfolio, Funds, and Sandbox Mode Switching.
 Protected with Supabase Auth cryptographic multi-tenant isolation.
 """
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from typing import Optional
 from ..brokers import broker_engine
 from ..models import ModeSwitchPayload as SwitchModeRequest, BrokerConnectPayload as ConnectBrokerRequest
 from ..services.auth_service import get_current_user_id, require_owner_for_live
+from ..services.market_data import is_nse_market_open
 
 router = APIRouter(prefix="/api/v1/demat", tags=["Demat & Broker Gateway"])
 
@@ -181,6 +182,54 @@ def get_demat_portfolio(account_id: str = Depends(get_current_user_id)):
     return {
         "success": True,
         "portfolio": broker_engine.get_portfolio_overview(account_id=account_id)
+    }
+
+
+@router.get("/depth/{symbol}")
+def get_market_depth(
+    symbol: str,
+    refresh: bool = Query(default=False),
+    account_id: str = Depends(get_current_user_id),
+):
+    """
+    Returns broker-aware 5-level Bid/Ask Market Depth for the requesting user's connected broker.
+    Does not call holdings/funds endpoints to avoid broker rate limits.
+    """
+    raw_sym = str(symbol or "").upper().replace(".NS", "").replace(".BO", "").strip()
+    clean_sym = raw_sym.rsplit("-", 1)[0] if raw_sym.endswith(("-EQ", "-BE", "-BZ", "-SM", "-ST")) else raw_sym
+    market_open = is_nse_market_open()
+    sess = broker_engine._get_or_create_session(account_id)
+    mode = str(sess.get("active_mode") or "SANDBOX").upper()
+    broker_name = str(sess.get("broker_name") or "Pulse91 Sandbox Broker")
+
+    if mode != "LIVE_DEMAT":
+        return {
+            "success": True,
+            "available": False,
+            "mode": "SANDBOX",
+            "broker": "SANDBOX",
+            "symbol": clean_sym,
+            "is_market_open": market_open,
+            "reason": "Connect a live broker (Angel One supported for live 5-level depth) to view real Bid/Ask order book.",
+        }
+
+    if "angel" in broker_name.lower():
+        adapter = broker_engine.get_adapter(account_id, "angel")
+        depth = adapter.get_market_depth(clean_sym, force_refresh=refresh)
+        return {
+            "success": True,
+            "mode": "LIVE_DEMAT",
+            **depth,
+        }
+
+    return {
+        "success": True,
+        "available": False,
+        "mode": "LIVE_DEMAT",
+        "broker": broker_name,
+        "symbol": clean_sym,
+        "is_market_open": market_open,
+        "reason": f"5-level Market Depth API is not wired for {broker_name} yet. Currently live depth is supported for Angel One.",
     }
 
 @router.post("/mode")

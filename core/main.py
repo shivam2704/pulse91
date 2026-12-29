@@ -91,6 +91,7 @@ _RATE_LIMITED_PREFIXES = (
     "/api/v1/scan/market-brief",
     "/api/v1/scan/ipos/analyze",
     "/api/v1/demat/connect",
+    "/api/v1/demat/depth/",
     "/api/v1/trade/order",
     "/api/v1/trade/exit",
     "/api/v1/alerts/test",
