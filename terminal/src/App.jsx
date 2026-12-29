@@ -1526,6 +1526,7 @@ export default function App() {
                   <StockConfluenceCard
                     stockData={selectedStock}
                     dematMode={demat?.mode}
+                    brokerName={demat?.broker}
                     isWatchlisted={watchlistSymbols.includes(selectedStock.symbol)}
                     onToggleWatchlist={handleToggleWatchlist}
                     holding={

@@ -9,6 +9,7 @@ import InfoTooltip from './InfoTooltip';
 export default function StockConfluenceCard({
   stockData,
   dematMode,
+  brokerName,
   holding,
   onExitPosition,
   onExecuteOrder,
@@ -461,6 +462,7 @@ export default function StockConfluenceCard({
               symbol={symbol}
               ltp={ltp}
               dematMode={dematMode}
+              brokerName={brokerName}
               onExecuteOrder={() => onExecuteOrder && onExecuteOrder(stockData)}
             />
           </div>

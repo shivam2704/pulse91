@@ -726,3 +726,108 @@ def test_autotrader_holdings_fallback_self_heal_and_cancel_gtt():
     assert len(events) == 1
 
 
+def test_angel_market_depth_and_broker_aware_endpoint():
+    from unittest.mock import MagicMock, patch
+    from fastapi.testclient import TestClient
+    from core.brokers.angel import AngelAdapter
+    from core.brokers import broker_engine
+    from core.main import app
+    from core.services.auth_service import get_current_user_id
+
+    adapter = AngelAdapter(api_key="k", client_code="c", pin="p", totp_secret="JBSWY3DPEHPK3PXP")
+    mock_client = MagicMock()
+    mock_client.getMarketData.return_value = {
+        "status": True,
+        "message": "SUCCESS",
+        "data": {
+            "fetched": [{
+                "tradingSymbol": "MOTHERSON-EQ",
+                "ltp": 166.62,
+                "open": 165.0,
+                "high": 168.0,
+                "low": 164.5,
+                "close": 165.4,
+                "avgPrice": 166.1,
+                "tradeVolume": 123456,
+                "netChange": 1.22,
+                "percentChange": 0.74,
+                "upperCircuit": 182.0,
+                "lowerCircuit": 149.0,
+                "totBuyQuan": 5000,
+                "totSellQuan": 4000,
+                "exchFeedTime": "29-Dec-2026 11:20:00",
+                "depth": {
+                    "buy": [
+                        {"price": 166.50, "quantity": 100, "orders": 3},
+                        {"price": 166.60, "quantity": 250, "orders": 5},
+                    ],
+                    "sell": [
+                        {"price": 166.70, "quantity": 150, "orders": 4},
+                        {"price": 166.65, "quantity": 80, "orders": 2},
+                    ],
+                },
+            }],
+        },
+    }
+
+    with patch.object(adapter, "_resolve_symbol_token", return_value=("MOTHERSON-EQ", "4204")), \
+         patch.object(adapter, "get_client", return_value=mock_client), \
+         patch("core.services.market_data.is_nse_market_open", return_value=True):
+        first = adapter.get_market_depth("MOTHERSON-EQ")
+        second = adapter.get_market_depth("MOTHERSON")
+
+    assert first["available"] is True
+    assert first["symbol"] == "MOTHERSON"
+    assert first["bids"][0]["price"] == 166.60  # Sorted descending
+    assert first["asks"][0]["price"] == 166.65  # Sorted ascending
+    assert second["cached"] is True
+    mock_client.getMarketData.assert_called_once_with("FULL", {"NSE": ["4204"]})
+
+    # Verify broker-aware endpoint across Sandbox, Angel One, and Groww
+    old_sb = broker_engine.supabase
+    broker_engine.supabase = None
+    client = TestClient(app)
+    app.dependency_overrides[get_current_user_id] = lambda: "USER-DEPTH-TEST"
+    try:
+        # 1. Sandbox
+        broker_engine._sessions["USER-DEPTH-TEST"] = {
+            "account_id": "USER-DEPTH-TEST",
+            "active_mode": "SANDBOX",
+            "broker_name": "Pulse91 Sandbox Broker",
+            "holdings": [],
+            "positions": [],
+            "orders": [],
+            "gtt_triggers": [],
+        }
+        r_sb = client.get("/api/v1/demat/depth/MOTHERSON")
+        assert r_sb.status_code == 200
+        j_sb = r_sb.json()
+        assert j_sb["available"] is False
+        assert j_sb["broker"] == "SANDBOX"
+
+        # 2. Live Angel One
+        broker_engine._sessions["USER-DEPTH-TEST"]["active_mode"] = "LIVE_DEMAT"
+        broker_engine._sessions["USER-DEPTH-TEST"]["broker_name"] = "AngelOne"
+        with patch.object(broker_engine, "get_adapter", return_value=adapter):
+            r_ag = client.get("/api/v1/demat/depth/MOTHERSON")
+        assert r_ag.status_code == 200
+        j_ag = r_ag.json()
+        assert j_ag["available"] is True
+        assert j_ag["broker"] == "AngelOne"
+        assert len(j_ag["bids"]) == 2
+        assert len(j_ag["asks"]) == 2
+
+        # 3. Live Groww (not wired yet -> honest message)
+        broker_engine._sessions["USER-DEPTH-TEST"]["broker_name"] = "Groww"
+        r_gw = client.get("/api/v1/demat/depth/MOTHERSON")
+        assert r_gw.status_code == 200
+        j_gw = r_gw.json()
+        assert j_gw["available"] is False
+        assert j_gw["broker"] == "Groww"
+        assert "Groww" in j_gw["reason"]
+    finally:
+        app.dependency_overrides.pop(get_current_user_id, None)
+        broker_engine._sessions.pop("USER-DEPTH-TEST", None)
+        broker_engine.supabase = old_sb
+
+

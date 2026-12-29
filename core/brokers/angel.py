@@ -42,6 +42,8 @@ class AngelAdapter:
         self._holdings_at: float = 0.0
         self._funds_cache: Optional[Dict[str, Any]] = None
         self._funds_at: float = 0.0
+        self._depth_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._depth_cache_max: int = 50
         self._rate_limit_until: float = 0.0
         self._lock = threading.Lock()
         self._data_lock = threading.Lock()
@@ -393,5 +395,139 @@ class AngelAdapter:
         except Exception as e:
             logger.error(f"Angel One orderBook error: {e}")
         return []
+
+    def get_market_depth(self, symbol: str, force_refresh: bool = False) -> Dict[str, Any]:
+        """Fetches live 5-level Bid/Ask market depth via Angel One SmartAPI getMarketData('FULL')."""
+        from ..services.market_data import is_nse_market_open
+
+        raw_sym = str(symbol or "").upper().replace(".NS", "").replace(".BO", "").strip()
+        clean_sym = raw_sym.rsplit("-", 1)[0] if raw_sym.endswith(("-EQ", "-BE", "-BZ", "-SM", "-ST")) else raw_sym
+        market_open = is_nse_market_open()
+        ttl = 10.0 if market_open else 60.0
+
+        with self._data_lock:
+            now = time.time()
+            cached_entry = self._depth_cache.get(clean_sym)
+            if not force_refresh and cached_entry is not None:
+                ts, payload = cached_entry
+                if (now - ts) < ttl:
+                    return {**payload, "is_market_open": market_open, "cached": True}
+
+            if now < self._rate_limit_until:
+                wait_s = int(self._rate_limit_until - now) + 1
+                if cached_entry is not None:
+                    return {
+                        **cached_entry[1],
+                        "is_market_open": market_open,
+                        "cached": True,
+                        "stale_reason": f"Angel One rate-limit cooldown active ({wait_s}s remaining).",
+                    }
+                return {
+                    "available": False,
+                    "broker": "AngelOne",
+                    "symbol": clean_sym,
+                    "is_market_open": market_open,
+                    "reason": f"Angel One rate-limit cooldown active ({wait_s}s remaining). Please retry shortly.",
+                }
+
+            try:
+                tsym, token = self._resolve_symbol_token(clean_sym)
+                client = self.get_client()
+                res = client.getMarketData("FULL", {"NSE": [token]})
+            except Exception as e:
+                err_l = str(e).lower()
+                if any(k in err_l for k in ("exceeding access rate", "connection reset", "connection aborted", "timed out")):
+                    self._rate_limit_until = time.time() + 120.0
+                    logger.warning(f"Angel One transient/rate error on get_market_depth({clean_sym}): {e}; cooling down 120s.")
+                else:
+                    logger.warning(f"Angel One get_market_depth({clean_sym}) failed: {e}")
+                if cached_entry is not None:
+                    return {
+                        **cached_entry[1],
+                        "is_market_open": market_open,
+                        "cached": True,
+                        "stale_reason": str(e),
+                    }
+                return {
+                    "available": False,
+                    "broker": "AngelOne",
+                    "symbol": clean_sym,
+                    "is_market_open": market_open,
+                    "reason": f"Unable to fetch Angel One depth: {e}",
+                }
+
+            if not isinstance(res, dict) or not res.get("status"):
+                msg = res.get("message", "No market data returned.") if isinstance(res, dict) else "No response from Angel One."
+                if "exceeding access rate" in str(msg).lower():
+                    self._rate_limit_until = time.time() + 120.0
+                return {
+                    "available": False,
+                    "broker": "AngelOne",
+                    "symbol": clean_sym,
+                    "is_market_open": market_open,
+                    "reason": f"Angel One market data error: {msg}",
+                }
+
+            fetched = ((res.get("data") or {}).get("fetched")) or []
+            if not fetched:
+                return {
+                    "available": False,
+                    "broker": "AngelOne",
+                    "symbol": clean_sym,
+                    "tradingsymbol": tsym,
+                    "is_market_open": market_open,
+                    "reason": f"Angel One returned no market depth data for {tsym}.",
+                }
+
+            q = fetched[0] or {}
+            depth = q.get("depth") if isinstance(q.get("depth"), dict) else {}
+
+            def _parse_levels(raw_levels, reverse: bool):
+                parsed = []
+                for lvl in (raw_levels or [])[:5]:
+                    if not isinstance(lvl, dict):
+                        continue
+                    price = float(lvl.get("price") or 0.0)
+                    qty = int(lvl.get("quantity") or 0)
+                    orders = int(lvl.get("orders") or 0)
+                    if price > 0 or qty > 0:
+                        parsed.append({"price": round(price, 2), "quantity": qty, "orders": orders})
+                parsed.sort(key=lambda x: x["price"], reverse=reverse)
+                return parsed[:5]
+
+            bids = _parse_levels(depth.get("buy"), reverse=True)
+            asks = _parse_levels(depth.get("sell"), reverse=False)
+
+            payload: Dict[str, Any] = {
+                "available": True,
+                "broker": "AngelOne",
+                "symbol": clean_sym,
+                "tradingsymbol": str(q.get("tradingSymbol") or tsym),
+                "is_market_open": market_open,
+                "cached": False,
+                "ltp": float(q.get("ltp") or 0.0),
+                "open": float(q.get("open") or 0.0),
+                "high": float(q.get("high") or 0.0),
+                "low": float(q.get("low") or 0.0),
+                "close": float(q.get("close") or 0.0),
+                "avg_price": float(q.get("avgPrice") or 0.0),
+                "trade_volume": int(q.get("tradeVolume") or 0),
+                "net_change": float(q.get("netChange") or 0.0),
+                "percent_change": float(q.get("percentChange") or 0.0),
+                "upper_circuit": float(q.get("upperCircuit") or 0.0),
+                "lower_circuit": float(q.get("lowerCircuit") or 0.0),
+                "tot_buy_qty": int(q.get("totBuyQuan") or 0),
+                "tot_sell_qty": int(q.get("totSellQuan") or 0),
+                "feed_time": str(q.get("exchFeedTime") or ""),
+                "trade_time": str(q.get("exchTradeTime") or ""),
+                "bids": bids,
+                "asks": asks,
+            }
+
+            if len(self._depth_cache) >= self._depth_cache_max and clean_sym not in self._depth_cache:
+                oldest_key = min(self._depth_cache, key=lambda k: self._depth_cache[k][0])
+                self._depth_cache.pop(oldest_key, None)
+            self._depth_cache[clean_sym] = (time.time(), payload)
+            return payload
 
 angel_adapter = AngelAdapter()
