@@ -472,26 +472,30 @@ class BrokerEngine:
             import os
             self._max_position_pct: float = float(os.getenv("MAX_POSITION_PCT", "0.25"))
 
-    def is_kill_switch_active(self, account_id: str) -> bool:
+    def get_kill_switch_status(self, account_id: str) -> Dict[str, Any]:
         self._ensure_safety_state()
         if account_id in self._kill_switch_accounts:
-            return True
+            return {"active": True, "reason": self._kill_switch_accounts[account_id]}
         if self.supabase and self.supabase.is_active:
             try:
-                pref = self.supabase.get_user_preference(account_id, "autotrader_kill_switch")
+                pref = self.supabase.get_setting(f"kill_switch:{account_id}")
                 if isinstance(pref, dict) and pref.get("active"):
-                    self._kill_switch_accounts[account_id] = pref.get("reason", "Kill switch active")
-                    return True
+                    reason = pref.get("reason", "Kill switch active")
+                    self._kill_switch_accounts[account_id] = reason
+                    return {"active": True, "reason": reason}
             except Exception:
                 pass
-        return False
+        return {"active": False, "reason": None}
+
+    def is_kill_switch_active(self, account_id: str) -> bool:
+        return bool(self.get_kill_switch_status(account_id)["active"])
 
     def trip_kill_switch(self, account_id: str, reason: str) -> Dict[str, Any]:
         self._ensure_safety_state()
         self._kill_switch_accounts[account_id] = reason
         if self.supabase and self.supabase.is_active:
             try:
-                self.supabase.set_user_preference(account_id, "autotrader_kill_switch", {
+                self.supabase.set_setting(f"kill_switch:{account_id}", {
                     "active": True,
                     "reason": reason,
                     "tripped_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -510,7 +514,7 @@ class BrokerEngine:
         self._kill_switch_accounts.pop(account_id, None)
         if self.supabase and self.supabase.is_active:
             try:
-                self.supabase.set_user_preference(account_id, "autotrader_kill_switch", {"active": False})
+                self.supabase.set_setting(f"kill_switch:{account_id}", {"active": False})
                 self.supabase.add_order_audit_log(
                     account_id=account_id,
                     event_type="KILL_SWITCH_RESET",
@@ -612,6 +616,18 @@ class BrokerEngine:
                         return str(sl_id), "PROTECTED"
             except Exception as e:
                 last_err = e
+                err_l = str(e).lower()
+                if any(k in err_l for k in ("edis", "tpin", "ddpi", "not authorised", "not authorized")):
+                    logger.warning(f"SL attachment requires eDIS/TPIN authorisation for {symbol} ({parent_order_id}): {e}")
+                    if self.supabase and self.supabase.is_active:
+                        self.supabase.add_order_audit_log(
+                            account_id=sess["account_id"],
+                            event_type="SL_EDIS_REQUIRED",
+                            order_id=parent_order_id,
+                            idempotency_key=idempotency_key,
+                            details={"symbol": symbol, "sl_price": sl_price, "error": str(e)},
+                        )
+                    return None, "EDIS_REQUIRED"
 
         # All SL retries failed: place compensating market exit and trip kill switch
         try:
@@ -645,7 +661,8 @@ class BrokerEngine:
         sess = self._get_or_create_session(account_id)
         acc_id = sess["account_id"]
 
-        if self.is_kill_switch_active(acc_id):
+        side_in = str(order_data.get("side", "BUY")).upper()
+        if side_in == "BUY" and self.is_kill_switch_active(acc_id):
             raise ValueError(f"AutoTrader kill switch is active: {self._kill_switch_accounts.get(acc_id, 'Manual/safety halt')}")
 
         idempotency_key = order_data.get("idempotency_key") or uuid.uuid4().hex
@@ -984,8 +1001,6 @@ class BrokerEngine:
         self._ensure_safety_state()
         sess = self._get_or_create_session(account_id)
         acc_id = sess["account_id"]
-        if self.is_kill_switch_active(acc_id):
-            raise ValueError(f"AutoTrader kill switch is active: {self._kill_switch_accounts.get(acc_id, 'Manual/safety halt')}")
         if self.count_unreconciled_orders(acc_id) > 0:
             raise ValueError("Unreconciled orders exist; reconcile pending orders before exiting positions.")
         sym = symbol.upper()

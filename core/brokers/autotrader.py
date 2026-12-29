@@ -241,8 +241,11 @@ class AutoTraderEngine:
                 "health": health
             })
 
+        ks = broker_engine.get_kill_switch_status(acc_id)
         return {
             "is_active": cfg["is_active"],
+            "kill_switch_active": ks["active"],
+            "kill_switch_reason": ks["reason"],
             "max_capital_per_trade": cfg["max_capital_per_trade"],
             "max_open_positions": cfg["max_open_positions"],
             "active_managed_count": len(user_positions),

@@ -21,6 +21,8 @@ export default function PortfolioPositionsPanel({
   const [isExiting, setIsExiting] = useState(false);
   const [isRunningCycle, setIsRunningCycle] = useState(false);
   const [isTogglingTrader, setIsTogglingTrader] = useState(false);
+  const [isResettingKs, setIsResettingKs] = useState(false);
+  const [ksClearedLocal, setKsClearedLocal] = useState(false);
 
   // Settled Order & Trade History from Supabase
   const [historyOrders, setHistoryOrders] = useState([]);
@@ -123,6 +125,42 @@ export default function PortfolioPositionsPanel({
 
   return (
     <div className="space-y-6">
+      {autotrader?.kill_switch_active && !ksClearedLocal && (
+        <div className="bg-rose-500/10 border border-rose-500/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <strong className="text-rose-300 block">Auto-Trader Kill Switch Active (New BUYs Paused)</strong>
+              <span className="text-gray-300 font-mono text-[11px]">
+                {autotrader.kill_switch_reason || 'Safety halt triggered after a failed Stop-Loss attachment.'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isResettingKs}
+            onClick={async () => {
+              setIsResettingKs(true);
+              try {
+                await api.trade.resetKillSwitch();
+                setKsClearedLocal(true);
+                if (autotrader) {
+                  autotrader.kill_switch_active = false;
+                  autotrader.kill_switch_reason = null;
+                }
+              } catch (err) {
+                console.warn('Failed to reset kill switch:', err);
+              } finally {
+                setIsResettingKs(false);
+              }
+            }}
+            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 text-xs font-semibold shrink-0 disabled:opacity-50 cursor-pointer"
+          >
+            {isResettingKs ? 'Resetting...' : 'Reset Kill Switch'}
+          </button>
+        </div>
+      )}
+
       {demat?.broker_auth_expired && (
         <div className="bg-red-500/10 border border-red-500/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">

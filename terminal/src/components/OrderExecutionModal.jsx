@@ -74,6 +74,7 @@ export default function OrderExecutionModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [submitError, setSubmitError] = useState(null);
+  const [isResettingKs, setIsResettingKs] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
 
   // Sync defaults & fetch fresh live LTP when modal opens for a stock
@@ -346,8 +347,28 @@ export default function OrderExecutionModal({
             {/* Scrollable Body */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 space-y-2.5">
               {submitError && (
-                <div className="p-2 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-300 text-xs font-mono">
-                  ⚠️ {submitError}
+                <div className="p-2.5 bg-rose-500/10 border border-rose-500/30 rounded-lg text-rose-300 text-xs font-mono space-y-2">
+                  <div>⚠️ {submitError}</div>
+                  {/kill switch/i.test(submitError) && (
+                    <button
+                      type="button"
+                      disabled={isResettingKs}
+                      onClick={async () => {
+                        setIsResettingKs(true);
+                        try {
+                          await api.trade.resetKillSwitch();
+                          setSubmitError(null);
+                        } catch (err) {
+                          setSubmitError(err?.message || 'Failed to reset kill switch.');
+                        } finally {
+                          setIsResettingKs(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 text-[11px] font-sans font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {isResettingKs ? 'Resetting...' : 'Reset Kill Switch'}
+                    </button>
+                  )}
                 </div>
               )}
 

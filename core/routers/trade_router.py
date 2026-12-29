@@ -166,6 +166,23 @@ def update_autotrader_config(
         "status": autotrader_engine.get_status(account_id=account_id)
     }
 
+@router.post("/kill-switch/reset")
+def reset_kill_switch(account_id: str = Depends(get_current_user_id)):
+    """
+    Clears the AutoTrader safety kill switch for the authenticated user account.
+    """
+    if account_id.startswith("GUEST_"):
+        raise HTTPException(status_code=401, detail="Sign in required to reset Auto-Trader kill switch.")
+    if broker_engine.get_portfolio_overview(account_id).get("mode") == "LIVE_DEMAT":
+        require_owner_for_live(account_id)
+    res = broker_engine.reset_kill_switch(account_id)
+    return {
+        "success": True,
+        **res,
+        "status": autotrader_engine.get_status(account_id=account_id),
+    }
+
+
 @router.post("/autotrader/cycle")
 async def trigger_autotrader_cycle(account_id: str = Depends(get_current_user_id)):
     """
