@@ -16,6 +16,8 @@ class OrderPayload(BaseModel):
     sl_price: Optional[float] = Field(default=None, gt=0, le=1000000)
     target_price: Optional[float] = Field(default=None, gt=0, le=1000000)
     idempotency_key: Optional[str] = Field(default=None, max_length=128)
+    scrip_consent: bool = Field(default=False, description="Explicit user consent for cautionary/surveillance scrips (Angel One AB4036)")
 
 class ExitPayload(BaseModel):
     symbol: str
+    scrip_consent: bool = Field(default=False, description="Explicit user consent for cautionary/surveillance scrips (Angel One AB4036)")

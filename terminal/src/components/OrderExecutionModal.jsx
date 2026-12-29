@@ -152,8 +152,7 @@ export default function OrderExecutionModal({
 
   const hasSufficientFunds = (availableCash !== undefined && availableCash !== null ? availableCash : 10000) >= totalInvestment;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitOrder = async (scripConsent = false) => {
     const finalQty = Math.min(MAX_QUANTITY, Math.max(1, parseInt(quantity, 10) || 1));
     const finalSl = Math.min(MAX_PRICE, Number(slPrice) || slDefault);
     const finalTarget = Math.min(MAX_PRICE, Number(targetPrice) || targetDefault);
@@ -185,7 +184,8 @@ export default function OrderExecutionModal({
         order_type: orderType,
         price: orderType === 'LIMIT' ? effectiveExecPrice : null,
         sl_price: gttEnabled ? finalSl : null,
-        target_price: gttEnabled ? finalTarget : null
+        target_price: gttEnabled ? finalTarget : null,
+        scrip_consent: Boolean(scripConsent)
       };
       const result = await onConfirmOrder(orderPayload);
       if (result && result.success !== false) {
@@ -210,6 +210,11 @@ export default function OrderExecutionModal({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitOrder(false);
   };
 
   return (
@@ -367,6 +372,16 @@ export default function OrderExecutionModal({
                       className="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 text-[11px] font-sans font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       {isResettingKs ? 'Resetting...' : 'Reset Kill Switch'}
+                    </button>
+                  )}
+                  {/AB4036|cautionary/i.test(submitError) && (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => submitOrder(true)}
+                      className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 text-[11px] font-sans font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSubmitting ? 'Submitting...' : 'I Acknowledge Warning — Retry with Consent'}
                     </button>
                   )}
                 </div>

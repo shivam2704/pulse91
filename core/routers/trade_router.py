@@ -81,7 +81,20 @@ def square_off_position(
     Automatically books realized PnL and dispatches WhatsApp notification.
     """
     try:
-        res = broker_engine.exit_position(payload.symbol, account_id=account_id)
+        sym_u = payload.symbol.upper()
+        pos_meta = (autotrader_engine.managed_positions.get(account_id) or {}).get(sym_u)
+        if pos_meta and pos_meta.get("gtt_id"):
+            try:
+                adapter = broker_engine.get_adapter(account_id, "angel")
+                if hasattr(adapter, "cancel_gtt_rule"):
+                    adapter.cancel_gtt_rule(str(pos_meta["gtt_id"]), sym_u)
+            except Exception:
+                pass
+        res = broker_engine.exit_position(
+            payload.symbol,
+            account_id=account_id,
+            scrip_consent=payload.scrip_consent,
+        )
         autotrader_engine.unregister_position(payload.symbol, account_id=account_id)
         return res
     except Exception as e:

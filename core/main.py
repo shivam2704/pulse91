@@ -321,11 +321,14 @@ connected_clients = set()
 async def autotrader_background_worker():
     """
     Runs in background, checking entry and exit conditions when autotrader is active.
+    Safety guard: skips background live cycles outside production unless ENABLE_LOCAL_AUTOTRADER=true,
+    preventing local dev machines sharing prod Supabase from firing broker orders from unregistered IPs.
     """
+    enable_local = os.getenv("ENABLE_LOCAL_AUTOTRADER", "").lower() == "true"
     while True:
         _worker_heartbeats["autotrader"] = time.time()
         try:
-            if autotrader_engine.is_active or autotrader_engine.has_managed_auto_exits:
+            if (_is_prod or enable_local) and (autotrader_engine.is_active or autotrader_engine.has_managed_auto_exits):
                 await autotrader_engine.run_cycle()
         except Exception as e:
             logger.error(f"AutoTrader background cycle error: {e}")
