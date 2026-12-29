@@ -666,3 +666,63 @@ def test_angel_holdings_and_market_data_strip_eq_suffix():
     assert holdings[0]["tradingsymbol"] == "MOTHERSON-EQ"
 
 
+def test_autotrader_holdings_fallback_self_heal_and_cancel_gtt():
+    from unittest.mock import MagicMock, patch
+    from core.brokers.autotrader import AutoTraderEngine
+
+    at = AutoTraderEngine()
+    at.supabase = None
+    acc = "owner-heal-test"
+    # Prior-day pending_fill=True order no longer in today's orderBook, already settled in holdings as MOTHERSON-EQ
+    at.register_position(
+        symbol="MOTHERSON",
+        quantity=1,
+        entry_price=164.0,
+        target_1=178.64,
+        stop_loss=156.68,
+        account_id=acc,
+        auto_exit=True,
+        pending_fill=True,
+        order_id="OLD_DAY_OID",
+        product="CNC",
+    )
+    at.managed_positions[acc]["MOTHERSON"]["entry_time"] = "2026-12-26 00:45:02"
+
+    mock_angel = MagicMock()
+    mock_angel.get_order_book.return_value = []  # Rolled off orderBook
+    mock_angel.place_gtt_oco.return_value = {"gtt_id": "GTT_HEALED", "type": "OCO", "status": "ACTIVE"}
+
+    with patch("core.brokers.autotrader.is_nse_market_open", return_value=True), \
+         patch("core.brokers.autotrader.broker_engine.get_portfolio_overview", return_value={
+             "mode": "LIVE_DEMAT",
+             "broker": "ANGELONE",
+             "holdings": [{"symbol": "MOTHERSON-EQ", "quantity": 1, "avg_buy_price": 163.99}],
+         }), \
+         patch("core.brokers.autotrader.broker_engine.get_adapter", return_value=mock_angel), \
+         patch("core.brokers.autotrader.broker_engine.place_order") as mock_place, \
+         patch("core.brokers.autotrader.market_data_engine.get_live_price", return_value=168.0):
+        at._run_cycle_sync()
+
+    assert at.managed_positions[acc]["MOTHERSON"]["pending_fill"] is False
+    assert at.managed_positions[acc]["MOTHERSON"]["entry_price"] == 163.99
+    assert at.managed_positions[acc]["MOTHERSON"]["gtt_id"] == "GTT_HEALED"
+    mock_angel.place_gtt_oco.assert_called_once()
+    mock_place.assert_not_called()
+
+    # Now price hits Target 1 -> cancels stale GTT before placing market SELL
+    with patch("core.brokers.autotrader.is_nse_market_open", return_value=True), \
+         patch("core.brokers.autotrader.broker_engine.get_portfolio_overview", return_value={
+             "mode": "LIVE_DEMAT",
+             "broker": "ANGELONE",
+             "holdings": [{"symbol": "MOTHERSON", "quantity": 1, "avg_buy_price": 163.99}],
+         }), \
+         patch("core.brokers.autotrader.broker_engine.get_adapter", return_value=mock_angel), \
+         patch("core.brokers.autotrader.broker_engine.place_order") as mock_place, \
+         patch("core.brokers.autotrader.market_data_engine.get_live_price", return_value=179.0):
+        events = at._run_cycle_sync()
+
+    mock_angel.cancel_gtt_rule.assert_called_once_with("GTT_HEALED", "MOTHERSON")
+    mock_place.assert_called_once()
+    assert len(events) == 1
+
+
