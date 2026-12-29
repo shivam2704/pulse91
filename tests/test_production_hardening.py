@@ -931,8 +931,9 @@ def test_edis_sl_rejection_does_not_trip_kill_switch_and_reset_endpoint():
         with pytest.raises(ValueError, match="kill switch"):
             broker_engine._place_order_locked({"symbol": "INFY", "side": "BUY", "quantity": 1, "product": "CNC"}, account_id=acc)
 
-        # Manual exit is NOT blocked by kill switch (mocked live exit)
-        with patch.object(broker_engine.market_data, "get_live_price", return_value=168.0), \
+        # Manual exit is NOT blocked by kill switch (mocked live exit during market hours)
+        with patch("core.services.market_data.is_nse_market_open", return_value=True), \
+             patch.object(broker_engine.market_data, "get_live_price", return_value=168.0), \
              patch.object(broker_engine, "get_adapter", return_value=mock_angel):
             mock_angel.place_live_order.return_value = {"order_id": "SELL_OK"}
             exit_res = broker_engine._exit_position_locked("MOTHERSON", account_id=acc)
@@ -951,6 +952,64 @@ def test_edis_sl_rejection_does_not_trip_kill_switch_and_reset_endpoint():
         app.dependency_overrides.pop(get_current_user_id, None)
         broker_engine._kill_switch_accounts.pop(acc, None)
         broker_engine._sessions.pop(acc, None)
+        broker_engine.supabase = old_sb
+
+
+def test_angel_scrip_consent_and_ab4036_sl_does_not_trip_kill_switch():
+    from unittest.mock import MagicMock, patch
+    from core.brokers.angel import AngelAdapter
+    from core.brokers import broker_engine
+
+    adapter = AngelAdapter(api_key="k", client_code="c", pin="p", totp_secret="JBSWY3DPEHPK3PXP")
+    mock_client = MagicMock()
+    mock_client.placeOrderFullResponse.return_value = {"status": True, "data": {"orderid": "ORD123"}}
+
+    with patch.object(adapter, "_resolve_symbol_token", return_value=("BHEL-EQ", "438")), \
+         patch.object(adapter, "get_client", return_value=mock_client):
+        adapter.place_live_order({"symbol": "BHEL", "quantity": 1, "side": "BUY", "product": "CNC", "order_type": "MARKET"})
+        params_default = mock_client.placeOrderFullResponse.call_args[0][0]
+        assert "scripconsent" not in params_default
+
+        adapter.place_live_order({"symbol": "BHEL", "quantity": 1, "side": "BUY", "product": "CNC", "order_type": "MARKET", "scrip_consent": True})
+        params_consent = mock_client.placeOrderFullResponse.call_args[0][0]
+        assert params_consent["scripconsent"] == "yes"
+
+        # Verify tick-size rounding (₹0.05) on SL and disclosedqty=0 on GTT OCO/Single
+        adapter.place_sl_order({"symbol": "BHEL", "quantity": 1, "trigger_price": 156.68, "product": "CNC"})
+        sl_params = mock_client.placeOrderFullResponse.call_args[0][0]
+        assert sl_params["triggerprice"] == "156.7"
+        assert sl_params["price"] == "155.9"
+
+        mock_client.gttCreateRule.return_value = 98765
+        adapter.place_gtt_oco("BHEL", 1, target_price=178.64, sl_price=156.68, product="CNC")
+        gtt_params = mock_client.gttCreateRule.call_args[0][0]
+        assert gtt_params["disclosedqty"] == 0
+        assert "disqty" not in gtt_params
+        assert gtt_params["triggerprice"] == 178.65
+        assert gtt_params["stoplosstriggerprice"] == 156.7
+
+    # AB4036 on SL attachment returns CONSENT_REQUIRED and does NOT trip kill switch
+    acc = "USER-AB4036-TEST"
+    old_sb = broker_engine.supabase
+    broker_engine.supabase = None
+    broker_engine._ensure_safety_state()
+    broker_engine._kill_switch_accounts.pop(acc, None)
+    sess = {"account_id": acc, "active_mode": "LIVE_DEMAT", "broker_name": "AngelOne"}
+    mock_angel = MagicMock()
+    mock_angel.place_sl_order.side_effect = RuntimeError(
+        "Angel One rejected order (AB4036): The order cannot be processed as the token is categorised under cautionary listings by the exchange."
+    )
+    try:
+        with patch.object(broker_engine, "get_adapter", return_value=mock_angel):
+            sl_id, status = broker_engine._attach_sl_with_retry(
+                sess, "BHEL", 1, 435.0, "CNC", "OID1", "IDEM1", "p91_t"
+            )
+        assert sl_id is None
+        assert status == "CONSENT_REQUIRED"
+        mock_angel.place_live_order.assert_not_called()
+        assert broker_engine.is_kill_switch_active(acc) is False
+    finally:
+        broker_engine._kill_switch_accounts.pop(acc, None)
         broker_engine.supabase = old_sb
 
 

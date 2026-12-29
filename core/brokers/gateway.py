@@ -579,6 +579,7 @@ class BrokerEngine:
         parent_order_id: str,
         idempotency_key: str,
         client_order_tag: str,
+        scrip_consent: bool = False,
     ) -> tuple[Optional[str], str]:
         """Attaches broker-native SL after entry fill. Compensates + trips kill switch if all retries fail."""
         if not sl_price or float(sl_price) <= 0:
@@ -599,6 +600,7 @@ class BrokerEngine:
             "price": float(sl_price),
             "trigger_price": float(sl_price),
             "tag": f"{client_order_tag}_sl",
+            "scrip_consent": bool(scrip_consent),
         }
         last_err: Optional[Exception] = None
         for delay in (0.0, 0.5, 1.0):
@@ -628,6 +630,17 @@ class BrokerEngine:
                             details={"symbol": symbol, "sl_price": sl_price, "error": str(e)},
                         )
                     return None, "EDIS_REQUIRED"
+                if "ab4036" in err_l or "cautionary" in err_l:
+                    logger.warning(f"SL attachment requires cautionary consent (AB4036) for {symbol} ({parent_order_id}): {e}")
+                    if self.supabase and self.supabase.is_active:
+                        self.supabase.add_order_audit_log(
+                            account_id=sess["account_id"],
+                            event_type="SL_CONSENT_REQUIRED",
+                            order_id=parent_order_id,
+                            idempotency_key=idempotency_key,
+                            details={"symbol": symbol, "sl_price": sl_price, "error": str(e)},
+                        )
+                    return None, "CONSENT_REQUIRED"
 
         # All SL retries failed: place compensating market exit and trip kill switch
         try:
@@ -796,6 +809,7 @@ class BrokerEngine:
                         "price": execution_price if order_type == "LIMIT" else 0.0,
                         "tag": client_order_tag,
                         "is_amo": is_live_amo,
+                        "scrip_consent": bool(order_data.get("scrip_consent", False)),
                     })
                     if isinstance(broker_res, dict):
                         broker_order_id = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")
@@ -845,6 +859,7 @@ class BrokerEngine:
                     parent_order_id=order_id,
                     idempotency_key=idempotency_key,
                     client_order_tag=client_order_tag,
+                    scrip_consent=bool(order_data.get("scrip_consent", False)),
                 )
 
         if self.supabase and self.supabase.is_active:
@@ -989,15 +1004,15 @@ class BrokerEngine:
             "message": f"Successfully executed {side} {quantity} shares of {symbol} at ₹{execution_price:.2f}. Trade alert dispatched."
         }
 
-    def exit_position(self, symbol: str, account_id: Optional[str] = None) -> Dict[str, Any]:
+    def exit_position(self, symbol: str, account_id: Optional[str] = None, scrip_consent: bool = False) -> Dict[str, Any]:
         """
         Squares off an open position or Demat holding at current market price for this user account.
         Automatically books realized PnL and fires instant WhatsApp notification.
         """
         with self._get_account_lock(account_id):
-            return self._exit_position_locked(symbol, account_id)
+            return self._exit_position_locked(symbol, account_id, scrip_consent=scrip_consent)
 
-    def _exit_position_locked(self, symbol: str, account_id: Optional[str] = None) -> Dict[str, Any]:
+    def _exit_position_locked(self, symbol: str, account_id: Optional[str] = None, scrip_consent: bool = False) -> Dict[str, Any]:
         self._ensure_safety_state()
         sess = self._get_or_create_session(account_id)
         acc_id = sess["account_id"]
@@ -1112,6 +1127,7 @@ class BrokerEngine:
                             "order_type": "MARKET",
                             "price": 0.0,
                             "tag": client_order_tag,
+                            "scrip_consent": bool(scrip_consent),
                         })
                         if isinstance(broker_res, dict):
                             bid = broker_res.get("groww_order_id") or broker_res.get("order_id") or broker_res.get("orderId")

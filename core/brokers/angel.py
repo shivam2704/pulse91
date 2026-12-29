@@ -212,6 +212,14 @@ class AngelAdapter:
             raise ValueError(f"Angel One symbol token not found for {tsym} on NSE.")
         return tsym, token
 
+    @staticmethod
+    def _round_tick(price: float, tick: float = 0.05) -> float:
+        """Rounds a price to the nearest valid NSE equity tick size (₹0.05)."""
+        val = float(price or 0.0)
+        if val <= 0:
+            return 0.0
+        return round(round(val / tick) * tick, 2)
+
     def place_live_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:
         """Places a live NSE equity order via Angel One SmartAPI."""
         client = self.get_client()
@@ -233,8 +241,8 @@ class AngelAdapter:
             ordertype = "MARKET"
             variety = "NORMAL"
 
-        price = float(order_data.get("price") or 0.0)
-        trigger_price = float(order_data.get("trigger_price") or 0.0)
+        price = self._round_tick(float(order_data.get("price") or 0.0))
+        trigger_price = self._round_tick(float(order_data.get("trigger_price") or 0.0))
         tag = str(order_data.get("tag") or "")[:20]
 
         orderparams = {
@@ -255,6 +263,8 @@ class AngelAdapter:
             orderparams["triggerprice"] = str(round(trigger_price, 2))
         if tag:
             orderparams["ordertag"] = tag
+        if order_data.get("scrip_consent"):
+            orderparams["scripconsent"] = "yes"
 
         res = client.placeOrderFullResponse(orderparams) if hasattr(client, "placeOrderFullResponse") else None
         if isinstance(res, dict):
@@ -276,8 +286,8 @@ class AngelAdapter:
 
     def place_sl_order(self, order_data: Dict[str, Any]) -> Dict[str, Any]:
         """Places a broker-native STOPLOSS_LIMIT sell order on Angel One."""
-        trig = float(order_data.get("trigger_price") or order_data.get("price") or 0.0)
-        limit_px = round(trig * 0.995, 2) if trig > 0 else 0.0
+        trig = self._round_tick(float(order_data.get("trigger_price") or order_data.get("price") or 0.0))
+        limit_px = self._round_tick(trig * 0.995) if trig > 0 else 0.0
         return self.place_live_order({
             **order_data,
             "side": "SELL",
@@ -299,12 +309,12 @@ class AngelAdapter:
         """Creates a single-leg multi-day broker-native GTT rule on Angel One SmartAPI."""
         client = self.get_client()
         tsym, token = self._resolve_symbol_token(symbol)
-        trig = round(float(trigger_price), 2)
+        trig = self._round_tick(float(trigger_price))
         side_u = side.upper()
         if limit_price is None:
-            px = round(trig * (0.995 if side_u == "SELL" else 1.005), 2)
+            px = self._round_tick(trig * (0.995 if side_u == "SELL" else 1.005))
         else:
-            px = round(float(limit_price), 2)
+            px = self._round_tick(float(limit_price))
         qty = int(quantity)
         params = {
             "tradingsymbol": tsym,
@@ -314,7 +324,7 @@ class AngelAdapter:
             "transactiontype": side_u,
             "price": px,
             "qty": qty,
-            "disqty": qty,
+            "disclosedqty": 0,
             "triggerprice": trig,
             "timeperiod": int(timeperiod),
         }
@@ -343,8 +353,8 @@ class AngelAdapter:
                 client = self.get_client()
                 tsym, token = self._resolve_symbol_token(symbol)
                 qty = int(quantity)
-                t_trig = round(float(target_price), 2)
-                s_trig = round(float(sl_price), 2)
+                t_trig = self._round_tick(float(target_price))
+                s_trig = self._round_tick(float(sl_price))
                 params = {
                     "tradingsymbol": tsym,
                     "symboltoken": token,
@@ -352,11 +362,11 @@ class AngelAdapter:
                     "producttype": "DELIVERY" if product.upper() == "CNC" else "INTRADAY",
                     "transactiontype": "SELL",
                     "gttType": "OCO",
-                    "price": round(t_trig * 0.995, 2),
+                    "price": self._round_tick(t_trig * 0.995),
                     "qty": qty,
-                    "disqty": qty,
+                    "disclosedqty": 0,
                     "triggerprice": t_trig,
-                    "stoplossprice": round(s_trig * 0.995, 2),
+                    "stoplossprice": self._round_tick(s_trig * 0.995),
                     "stoplosstriggerprice": s_trig,
                     "timeperiod": int(timeperiod),
                 }
