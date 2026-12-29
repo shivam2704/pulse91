@@ -144,6 +144,9 @@ export const api = {
     }),
     runAutotraderCycle: () => request('/api/v1/trade/autotrader/cycle', {
       method: 'POST'
+    }),
+    resetKillSwitch: () => request('/api/v1/trade/kill-switch/reset', {
+      method: 'POST'
     })
   },
 

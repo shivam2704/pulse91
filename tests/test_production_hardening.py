@@ -831,3 +831,127 @@ def test_angel_market_depth_and_broker_aware_endpoint():
         broker_engine.supabase = old_sb
 
 
+def test_edis_sl_rejection_does_not_trip_kill_switch_and_reset_endpoint():
+    from unittest.mock import MagicMock, patch
+    from fastapi.testclient import TestClient
+    from core.brokers import broker_engine, autotrader_engine
+    from core.main import app
+    from core.services.auth_service import get_current_user_id
+
+    acc = "USER-KS-TEST"
+    old_sb = broker_engine.supabase
+    fake_settings = {}
+
+    class _FakeSB:
+        is_active = True
+
+        def get_setting(self, k, default=None):
+            return fake_settings.get(k, default)
+
+        def set_setting(self, k, v):
+            fake_settings[k] = v
+            return True
+
+        def add_order_audit_log(self, **kwargs):
+            return True
+
+        def count_unreconciled_orders(self, account_id=None):
+            return 0
+
+        def save_order(self, *args, **kwargs):
+            return True
+
+        def save_portfolio(self, *args, **kwargs):
+            return True
+
+        def delete_holding(self, *args, **kwargs):
+            return True
+
+        def save_holding(self, *args, **kwargs):
+            return True
+
+        def reserve_order_intent(self, *args, **kwargs):
+            return True
+
+        def update_order_status(self, *args, **kwargs):
+            return True
+
+    broker_engine.supabase = _FakeSB()
+    broker_engine._ensure_safety_state()
+    broker_engine._kill_switch_accounts.pop(acc, None)
+    broker_engine._sessions[acc] = {
+        "account_id": acc,
+        "active_mode": "LIVE_DEMAT",
+        "broker_name": "AngelOne",
+        "available_cash": 10000.0,
+        "holdings": [{"symbol": "MOTHERSON", "quantity": 1, "avg_buy_price": 164.0, "invested_value": 164.0}],
+        "positions": [],
+        "orders": [],
+        "gtt_triggers": [],
+    }
+    mock_angel = MagicMock()
+    mock_angel.place_sl_order.side_effect = RuntimeError(
+        "Angel One rejected order (AB1007): You have not authorised this transaction via EDIS."
+    )
+
+    try:
+        # 1. eDIS SL rejection returns EDIS_REQUIRED, does NOT place compensating sell, does NOT trip kill switch
+        with patch.object(broker_engine, "get_adapter", return_value=mock_angel):
+            sl_id, status = broker_engine._attach_sl_with_retry(
+                broker_engine._sessions[acc],
+                "MOTHERSON",
+                1,
+                156.68,
+                "CNC",
+                "OID_EDIS",
+                "IDEM_EDIS",
+                "p91_edis",
+            )
+        assert sl_id is None
+        assert status == "EDIS_REQUIRED"
+        mock_angel.place_sl_order.assert_called_once()
+        mock_angel.place_live_order.assert_not_called()
+        assert broker_engine.is_kill_switch_active(acc) is False
+
+        # 2. Real kill switch persists via settings (not silently ignored user_preferences),
+        #    blocks BUY, allows manual exit, surfaces in autotrader/status, and resets via API endpoint
+        broker_engine.trip_kill_switch(acc, "Test SL failure")
+        assert fake_settings[f"kill_switch:{acc}"]["active"] is True
+
+        # Simulate server restart (clear RAM cache) -> still active from Supabase settings!
+        broker_engine._kill_switch_accounts.pop(acc, None)
+        assert broker_engine.is_kill_switch_active(acc) is True
+
+        st = autotrader_engine.get_status(account_id=acc)
+        assert st["kill_switch_active"] is True
+        assert "Test SL failure" in st["kill_switch_reason"]
+
+        # New BUY blocked
+        import pytest
+        with pytest.raises(ValueError, match="kill switch"):
+            broker_engine._place_order_locked({"symbol": "INFY", "side": "BUY", "quantity": 1, "product": "CNC"}, account_id=acc)
+
+        # Manual exit is NOT blocked by kill switch (mocked live exit)
+        with patch.object(broker_engine.market_data, "get_live_price", return_value=168.0), \
+             patch.object(broker_engine, "get_adapter", return_value=mock_angel):
+            mock_angel.place_live_order.return_value = {"order_id": "SELL_OK"}
+            exit_res = broker_engine._exit_position_locked("MOTHERSON", account_id=acc)
+            assert exit_res["success"] is True
+
+        # Reset via API endpoint
+        client = TestClient(app)
+        app.dependency_overrides[get_current_user_id] = lambda: acc
+        with patch("core.routers.trade_router.require_owner_for_live"):
+            r = client.post("/api/v1/trade/kill-switch/reset")
+        assert r.status_code == 200
+        assert r.json()["active"] is False
+        assert r.json()["status"]["kill_switch_active"] is False
+        assert fake_settings[f"kill_switch:{acc}"]["active"] is False
+    finally:
+        app.dependency_overrides.pop(get_current_user_id, None)
+        broker_engine._kill_switch_accounts.pop(acc, None)
+        broker_engine._sessions.pop(acc, None)
+        broker_engine.supabase = old_sb
+
+
+
